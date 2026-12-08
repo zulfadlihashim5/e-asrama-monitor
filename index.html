@@ -15,7 +15,7 @@
   <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
 </head>
 <body class="bg-blue-50 flex justify-center min-h-screen">
-  <!-- Bekas Utama Aplikasi Mudah Alih (Tema Biru & Putih) -->
+  <!-- Bekas Utama Aplikasi Mudah Alih -->
   <div id="app-shell" class="w-full max-w-md bg-[#F4F8FF] min-h-screen flex flex-col relative shadow-2xl overflow-x-hidden">
     
     <!-- Header Atas: Logo & Tajuk di Tengah (Center) + Butang PASANG di Bawah Logo -->
@@ -26,7 +26,7 @@
           <i data-lucide="school" class="w-7 h-7"></i>
         </div>
 
-        <!-- Tajuk Sistem Dibesarkan & Sama Saiz dengan Tajuk Lain -->
+        <!-- Tajuk Sistem -->
         <h1 id="system-main-title" class="text-base font-extrabold text-blue-950 leading-snug tracking-tight uppercase px-2">
           SISTEM KEHADIRAN KOLEJ KEDIAMAN KOLEJ VOKASIONAL KERIAN
         </h1>
@@ -45,7 +45,7 @@
     </header>
 
     <!-- Kandungan Dinamik -->
-    <main id="main-content" class="flex-1 px-4 pt-4 pb-32 space-y-4">
+    <main id="main-content" class="flex-1 px-4 pt-4 pb-28 space-y-4">
       <!-- Dirender secara automatik oleh app.js -->
     </main>
 
@@ -60,55 +60,30 @@
       </div>
     </div>
 
-    <!-- Bar Navigasi Bawah: CONCEPT 2 (Ergonomic Elevated Dock dengan Lengkungan Tengah & Glassmorphism) -->
-    <nav class="fixed bottom-0 w-full max-w-md z-30 px-2 pb-2.5 pt-5 pointer-events-none select-none">
-      <div class="relative pointer-events-auto">
-        <!-- Latar Belakang Dok Melengkung (SVG Concave Notch Dock) -->
-        <div class="relative rounded-[28px] overflow-hidden shadow-[0_10px_30px_rgba(15,23,42,0.32)] border border-white/25 bg-gradient-to-r from-[#1E40AF] via-[#1D4ED8] to-[#172554]">
-          <!-- Lengkungan Putih di Bahagian Atas Tengah untuk Butang HOME Terapung -->
-          <div class="absolute -top-8 left-1/2 -translate-x-1/2 w-24 h-16 rounded-full bg-[#F4F8FF] shadow-inner pointer-events-none"></div>
-
-          <div class="relative z-10 grid grid-cols-5 items-center text-center px-1.5 py-2.5">
-            <!-- Butang 1: Pelajar -->
-            <button onclick="switchTab('pelajar')" id="nav-pelajar" class="nav-btn flex flex-col items-center justify-center py-2 px-1 rounded-2xl text-white/85 hover:text-white transition-all duration-200">
-              <i data-lucide="graduation-cap" class="w-5 h-5"></i>
-              <span class="text-[10px] font-bold mt-1 tracking-tight">Pelajar</span>
-              <span class="nav-dot w-1.5 h-1.5 rounded-full bg-amber-300 mt-1 opacity-0 transition-opacity"></span>
-            </button>
-
-            <!-- Butang 2: Penjaga -->
-            <button onclick="switchTab('penjaga')" id="nav-penjaga" class="nav-btn flex flex-col items-center justify-center py-2 px-1 rounded-2xl text-white/85 hover:text-white transition-all duration-200">
-              <i data-lucide="users" class="w-5 h-5"></i>
-              <span class="text-[10px] font-bold mt-1 tracking-tight">Penjaga</span>
-              <span class="nav-dot w-1.5 h-1.5 rounded-full bg-amber-300 mt-1 opacity-0 transition-opacity"></span>
-            </button>
-
-            <!-- Ruang Tengah (Label HOME di Bawah Bulatan Terapung) -->
-            <div class="flex flex-col items-center justify-end pt-7 pb-0.5">
-              <span id="nav-home-label" class="text-[10px] font-extrabold text-white tracking-wider uppercase">HOME</span>
-            </div>
-
-            <!-- Butang 4: Analitik -->
-            <button onclick="switchTab('analitik')" id="nav-analitik" class="nav-btn flex flex-col items-center justify-center py-2 px-1 rounded-2xl text-white/85 hover:text-white transition-all duration-200">
-              <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
-              <span class="text-[10px] font-bold mt-1 tracking-tight">Analitik</span>
-              <span class="nav-dot w-1.5 h-1.5 rounded-full bg-amber-300 mt-1 opacity-0 transition-opacity"></span>
-            </button>
-
-            <!-- Butang 5: Admin -->
-            <button onclick="switchTab('admin')" id="nav-admin" class="nav-btn flex flex-col items-center justify-center py-2 px-1 rounded-2xl text-white/85 hover:text-white transition-all duration-200">
-              <i data-lucide="lock" class="w-5 h-5"></i>
-              <span class="text-[10px] font-bold mt-1 tracking-tight">Admin</span>
-              <span class="nav-dot w-1.5 h-1.5 rounded-full bg-amber-300 mt-1 opacity-0 transition-opacity"></span>
-            </button>
+    <!-- Bar Navigasi Bawah: Reka Bentuk Asal (Putih Bersih dengan Butang Bulat Biru HOME di Tengah) -->
+    <nav class="fixed bottom-0 w-full max-w-md bg-white/95 backdrop-blur-md border-t border-slate-200/80 px-2 pt-2 pb-4 z-30">
+      <div class="grid grid-cols-5 items-end text-center">
+        <button onclick="switchTab('pelajar')" id="nav-pelajar" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+          <i data-lucide="graduation-cap" class="w-5 h-5"></i>
+          <span class="text-[10px] font-semibold">Pelajar</span>
+        </button>
+        <button onclick="switchTab('penjaga')" id="nav-penjaga" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+          <i data-lucide="users" class="w-5 h-5"></i>
+          <span class="text-[10px] font-semibold">Penjaga</span>
+        </button>
+        <button onclick="switchTab('home')" id="nav-home" class="nav-btn flex flex-col items-center -mt-6">
+          <div class="w-13 h-13 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-600/30 border-4 border-white">
+            <i data-lucide="home" class="w-5 h-5"></i>
           </div>
-        </div>
-
-        <!-- Butang HOME Terapung di Dalam Lengkungan Ergonomik (Concept 2) -->
-        <button onclick="switchTab('home')" id="nav-home" aria-label="Home" class="absolute -top-7 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center group focus:outline-none">
-          <div id="nav-home-circle" class="w-15 h-15 rounded-full bg-gradient-to-b from-sky-400 via-blue-600 to-indigo-800 text-white flex items-center justify-center shadow-[0_8px_22px_rgba(37,99,235,0.55)] border-[3.5px] border-white ring-4 ring-blue-400/35 group-active:scale-95 transition-all duration-200">
-            <i data-lucide="home" class="w-6 h-6 drop-shadow-xs"></i>
-          </div>
+          <span class="text-[10px] font-bold text-blue-600 mt-1">HOME</span>
+        </button>
+        <button onclick="switchTab('analitik')" id="nav-analitik" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+          <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+          <span class="text-[10px] font-semibold">Analitik</span>
+        </button>
+        <button onclick="switchTab('admin')" id="nav-admin" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+          <i data-lucide="lock" class="w-5 h-5"></i>
+          <span class="text-[10px] font-semibold">Admin</span>
         </button>
       </div>
     </nav>
