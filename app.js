@@ -41,9 +41,15 @@ function triggerInstall() {
 // 2. KONFIGURASI GOOGLE APPS SCRIPT API TERKINI
 // ==========================================
 const API_URL = "https://script.google.com/macros/s/AKfycbxF-MG_CvYMu0ma41e40zi3trb2o7GXmKP3U8WNu4R977g6LKg-IFFDXb8m6g0rNCa2Dw/exec";
+const DEFAULT_SYSTEM_TITLE = "SISTEM KEHADIRAN KOLEJ KEDIAMAN KOLEJ VOKASIONAL KERIAN";
 
 let state = {
   currentTab: 'home',
+  branding: JSON.parse(localStorage.getItem('easrama_branding')) || {
+    title: DEFAULT_SYSTEM_TITLE,
+    logoBase64: ''
+  },
+  pendingLogoBase64: null,
   studentData: JSON.parse(sessionStorage.getItem('easrama_student_data')) || null,
   guardianChildData: JSON.parse(localStorage.getItem('easrama_guardian_data')) || null,
   analitikStartDate: '',
@@ -54,6 +60,39 @@ let state = {
   html5QrScanner: null,
   isLoading: false
 };
+
+function applyBrandingToHeader() {
+  const titleEl = document.getElementById('system-main-title');
+  const logoBox = document.getElementById('system-logo-box');
+  if (titleEl) {
+    titleEl.textContent = state.branding.title || DEFAULT_SYSTEM_TITLE;
+    document.title = state.branding.title || DEFAULT_SYSTEM_TITLE;
+  }
+  if (logoBox) {
+    if (state.branding.logoBase64) {
+      logoBox.className = "w-11 h-11 rounded-2xl bg-white flex items-center justify-center shadow-sm shrink-0 overflow-hidden border border-slate-200 p-1";
+      logoBox.innerHTML = `<img src="${state.branding.logoBase64}" alt="Logo" class="w-full h-full object-contain" />`;
+    } else {
+      logoBox.className = "w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-800 flex items-center justify-center text-white shadow-md shrink-0 overflow-hidden border border-slate-200";
+      logoBox.innerHTML = `<i data-lucide="school" class="w-5 h-5"></i>`;
+      lucide.createIcons();
+    }
+  }
+}
+
+async function fetchRemoteBranding() {
+  try {
+    const res = await callApi({ action: 'getBranding' });
+    if (res && res.status === 'success') {
+      state.branding = {
+        title: res.title || DEFAULT_SYSTEM_TITLE,
+        logoBase64: res.logoBase64 || ''
+      };
+      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+      applyBrandingToHeader();
+    }
+  } catch (e) {}
+}
 
 function showToast(msg) {
   const t = document.getElementById('toast');
@@ -377,7 +416,7 @@ function renderHome(container) {
             </div>
             <div>
               <p class="text-xs font-extrabold text-slate-900">Warden & Pentadbir</p>
-              <p class="text-[11px] text-slate-500">Semak dan sahkan permohonan balik kampung</p>
+              <p class="text-[11px] text-slate-500">Semak permohonan & ubah logo/tajuk sistem</p>
             </div>
           </div>
           <span class="text-xs font-bold bg-slate-100 text-amber-700 px-3 py-1.5 rounded-full">Admin</span>
@@ -923,7 +962,7 @@ async function submitLeaveRequest() {
 }
 
 // ==========================================
-// 7. TAB ANALITIK (KEHADIRAN PAGI & MALAM + STATUS "ADA" / "TIDAK HADIR" + PENAPIS)
+// 7. TAB ANALITIK (PENAPIS TARIKH + DASHBOARD RINGKAS ANALISIS KEHADIRAN)
 // ==========================================
 function renderAnalitik(container) {
   const activeRecord = state.studentData || state.guardianChildData;
@@ -947,7 +986,7 @@ function renderAnalitik(container) {
   }
 
   const { profile, attendance, rawAttendance } = activeRecord;
-  const rate = getAttendanceRate(attendance);
+  const overallRate = getAttendanceRate(attendance);
   const missed = hasMissedAttendance(attendance);
 
   const records = Array.isArray(rawAttendance) ? rawAttendance : [];
@@ -963,6 +1002,16 @@ function renderAnalitik(container) {
     return true;
   });
 
+  // Pengiraan Statistik Dashboard Ringkas Analisis Kehadiran (berdasarkan tarikh yang ditapis)
+  const totalDays = filteredRecords.length;
+  const fullAdaDays = filteredRecords.filter(r => r.overallStatus === 'ADA' || (r.pagiHadir && r.malamHadir)).length;
+  const pagiHadirCount = filteredRecords.filter(r => r.pagiHadir).length;
+  const malamHadirCount = filteredRecords.filter(r => r.malamHadir).length;
+  const tidakHadirCount = filteredRecords.filter(r => !r.pagiHadir || !r.malamHadir).length;
+  const filteredRate = totalDays > 0
+    ? Math.round(((pagiHadirCount + malamHadirCount) / (totalDays * 2)) * 100)
+    : 0;
+
   let rangeBadgeText = "Semua Tarikh";
   if (start && end) rangeBadgeText = `${start} → ${end}`;
   else if (start) rangeBadgeText = `Dari ${start}`;
@@ -976,7 +1025,7 @@ function renderAnalitik(container) {
           <p class="text-xs text-slate-500">${profile.nama} (${profile.kelas})</p>
         </div>
         <span class="text-sm font-extrabold px-3 py-1 rounded-xl ${missed ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">
-          ${rate}%
+          ${overallRate}%
         </span>
       </div>
     </div>
@@ -1027,6 +1076,58 @@ function renderAnalitik(container) {
         </div>
       </div>
 
+      <!-- DASHBOARD RINGKAS ANALISIS KEHADIRAN -->
+      <div class="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950 p-3.5 text-white space-y-3 shadow-sm">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-1.5">
+            <i data-lucide="pie-chart" class="w-4 h-4 text-blue-400"></i>
+            <span class="text-xs font-extrabold tracking-tight">Ringkasan Analisis Kehadiran</span>
+          </div>
+          <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full ${
+            filteredRate >= 80 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
+          }">
+            ${filteredRate}% Hadir
+          </span>
+        </div>
+
+        <!-- Bar Kemajuan Peratus Kehadiran -->
+        <div class="w-full h-2 bg-white/10 rounded-full overflow-hidden">
+          <div class="h-full ${filteredRate >= 80 ? 'bg-emerald-400' : 'bg-amber-400'} rounded-full transition-all duration-300" style="width: ${filteredRate}%"></div>
+        </div>
+
+        <!-- Grid 4 Kad Metrik Ringkas -->
+        <div class="grid grid-cols-4 gap-1.5 text-center">
+          <div class="bg-white/10 rounded-xl p-2">
+            <p class="text-sm font-extrabold text-white">${totalDays}</p>
+            <p class="text-[9px] font-semibold text-slate-300 leading-tight mt-0.5">Jumlah Hari</p>
+          </div>
+          <div class="bg-emerald-500/20 border border-emerald-400/20 rounded-xl p-2">
+            <p class="text-sm font-extrabold text-emerald-300">${fullAdaDays}</p>
+            <p class="text-[9px] font-semibold text-emerald-200 leading-tight mt-0.5">Lengkap (ADA)</p>
+          </div>
+          <div class="bg-blue-500/20 border border-blue-400/20 rounded-xl p-2">
+            <p class="text-sm font-extrabold text-blue-300">${pagiHadirCount}/${totalDays}</p>
+            <p class="text-[9px] font-semibold text-blue-200 leading-tight mt-0.5">Sesi Pagi</p>
+          </div>
+          <div class="bg-indigo-500/20 border border-indigo-400/20 rounded-xl p-2">
+            <p class="text-sm font-extrabold text-indigo-300">${malamHadirCount}/${totalDays}</p>
+            <p class="text-[9px] font-semibold text-indigo-200 leading-tight mt-0.5">Sesi Malam</p>
+          </div>
+        </div>
+
+        ${tidakHadirCount > 0 ? `
+          <p class="text-[10px] text-rose-300 font-semibold flex items-center gap-1 pt-0.5">
+            <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i>
+            Terdapat ${tidakHadirCount} hari tidak lengkap / tidak hadir dalam tempoh ini.
+          </p>
+        ` : `
+          <p class="text-[10px] text-emerald-300 font-semibold flex items-center gap-1 pt-0.5">
+            <i data-lucide="check-circle" class="w-3.5 h-3.5 shrink-0"></i>
+            Cemerlang! Kehadiran pagi & malam penuh dalam tempoh ini.
+          </p>
+        `}
+      </div>
+
       <!-- Senarai Rekod Kehadiran Pagi + Malam -->
       <div class="space-y-2.5">
         ${filteredRecords.length === 0 ? `
@@ -1041,7 +1142,7 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN
+// 8. PANEL ADMIN / WARDEN (TERMASUK TETAPAN TAJUK & LOGO SISTEM)
 // ==========================================
 function renderAdmin(container) {
   if (!state.adminPass) {
@@ -1052,7 +1153,7 @@ function renderAdmin(container) {
         </div>
         <div>
           <h2 class="text-base font-extrabold text-slate-900">Panel Warden & Admin</h2>
-          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menyemak dan meluluskan permohonan balik kampung dalam tab sPERMOHONAN BALIK KAMPUNG.</p>
+          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan tetapan tajuk/logo sistem serta permohonan balik kampung.</p>
         </div>
         <input id="admin-pass-input" type="password" placeholder="Kata laluan Admin" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-center font-bold" />
         <button id="btn-admin-login" onclick="loginAdmin()" class="w-full py-3 bg-slate-900 text-white font-extrabold text-xs rounded-xl shadow">
@@ -1063,11 +1164,13 @@ function renderAdmin(container) {
     return;
   }
 
+  const previewLogo = state.pendingLogoBase64 !== null ? state.pendingLogoBase64 : state.branding.logoBase64;
+
   container.innerHTML = `
     <div class="ios-card p-4 flex items-center justify-between">
       <div>
         <h2 class="text-base font-extrabold text-slate-900">Panel Kawalan Warden</h2>
-        <p class="text-xs text-slate-500">Tab: sPERMOHONAN BALIK KAMPUNG</p>
+        <p class="text-xs text-slate-500">Tetapan Sistem & Balik Kampung</p>
       </div>
       <div class="flex gap-2">
         <button onclick="loadAdminLeaves()" class="text-xs font-bold text-blue-600 bg-blue-50 px-3 py-1.5 rounded-xl">Refresh</button>
@@ -1075,8 +1178,50 @@ function renderAdmin(container) {
       </div>
     </div>
 
+    <!-- Tetapan Tajuk & Logo Sistem (Admin Boleh Ubah & Muat Naik) -->
     <div class="ios-card p-4 space-y-3">
-      <h3 class="text-sm font-extrabold text-slate-900">Senarai Permohonan (${state.adminLeaves.length})</h3>
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
+          <i data-lucide="image" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h3 class="text-sm font-extrabold text-slate-900">Tetapan Tajuk & Logo Sistem</h3>
+          <p class="text-[10px] text-slate-400">Perubahan akan dipaparkan pada bahagian atas aplikasi semua pengguna</p>
+        </div>
+      </div>
+
+      <div class="space-y-2.5">
+        <div>
+          <label class="text-xs font-bold text-slate-700 block mb-1">Tajuk Utama Sistem</label>
+          <textarea id="admin-system-title-input" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600">${state.branding.title || DEFAULT_SYSTEM_TITLE}</textarea>
+        </div>
+
+        <div>
+          <label class="text-xs font-bold text-slate-700 block mb-1">Logo Kolej / Asrama (PNG / JPG)</label>
+          <div class="flex items-center gap-3 bg-slate-50 p-2.5 rounded-2xl border border-slate-200">
+            <div id="admin-logo-preview" class="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 p-1">
+              ${previewLogo
+                ? `<img src="${previewLogo}" alt="Pratonton Logo" class="w-full h-full object-contain" />`
+                : `<i data-lucide="school" class="w-5 h-5 text-slate-400"></i>`}
+            </div>
+            <div class="flex-1 space-y-1.5">
+              <input id="admin-logo-file" type="file" accept="image/*" onchange="handleLogoFileSelect(this)" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" />
+              ${previewLogo ? `
+                <button type="button" onclick="clearAdminLogo()" class="text-[10px] font-bold text-rose-600 hover:underline">Buang Logo (Guna Ikon Lalai)</button>
+              ` : ''}
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-save-branding" onclick="saveAdminBranding()" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow active:scale-98 transition">
+          Simpan Tajuk & Logo Sistem
+        </button>
+      </div>
+    </div>
+
+    <!-- Senarai Permohonan Balik Kampung -->
+    <div class="ios-card p-4 space-y-3">
+      <h3 class="text-sm font-extrabold text-slate-900">Senarai Permohonan Balik Kampung (${state.adminLeaves.length})</h3>
       ${state.adminLeaves.length === 0 ? `
         <p class="text-xs text-slate-400 text-center py-4">Tiada permohonan balik kampung dalam rekod.</p>
       ` : state.adminLeaves.map(l => `
@@ -1110,6 +1255,82 @@ function renderAdmin(container) {
   `;
 }
 
+function handleLogoFileSelect(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      // Kecilkan saiz logo kepada maksimum 160x160px supaya ringan disimpan dalam Google Sheet
+      const maxDim = 160;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const compressedDataUrl = canvas.toDataURL('image/png', 0.85);
+      state.pendingLogoBase64 = compressedDataUrl;
+      renderCurrentTab();
+      showToast("Logo sedia untuk disimpan. Tekan 'Simpan Tajuk & Logo Sistem'.");
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearAdminLogo() {
+  state.pendingLogoBase64 = "";
+  renderCurrentTab();
+}
+
+async function saveAdminBranding() {
+  const titleInput = document.getElementById('admin-system-title-input');
+  const newTitle = (titleInput ? titleInput.value.trim() : "") || DEFAULT_SYSTEM_TITLE;
+  const logoToSave = state.pendingLogoBase64 !== null ? state.pendingLogoBase64 : state.branding.logoBase64;
+
+  const btn = document.getElementById('btn-save-branding');
+  btn.disabled = true;
+  btn.textContent = "Menyimpan Tetapan...";
+
+  const res = await callApi({
+    action: 'adminSaveBranding',
+    adminPass: state.adminPass,
+    title: newTitle,
+    logoBase64: logoToSave
+  });
+
+  btn.disabled = false;
+  btn.textContent = "Simpan Tajuk & Logo Sistem";
+
+  if (res.status === 'success') {
+    state.branding = {
+      title: res.title,
+      logoBase64: res.logoBase64
+    };
+    state.pendingLogoBase64 = null;
+    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+    applyBrandingToHeader();
+    renderCurrentTab();
+    showToast("Tajuk dan logo sistem berjaya disimpan!");
+  } else {
+    showToast(res.message || "Gagal menyimpan tetapan.");
+  }
+}
+
 async function loginAdmin() {
   const pass = document.getElementById('admin-pass-input').value.trim();
   if (!pass) {
@@ -1129,6 +1350,7 @@ async function loginAdmin() {
   if (res.status === 'success') {
     state.adminPass = pass;
     state.adminLeaves = res.leaves || [];
+    state.pendingLogoBase64 = null;
     sessionStorage.setItem('easrama_admin_pass', pass);
     showToast("Log masuk Admin berjaya.");
     renderCurrentTab();
@@ -1151,6 +1373,7 @@ async function loadAdminLeaves() {
 function logoutAdmin() {
   state.adminPass = null;
   state.adminLeaves = [];
+  state.pendingLogoBase64 = null;
   sessionStorage.removeItem('easrama_admin_pass');
   renderCurrentTab();
 }
@@ -1171,5 +1394,7 @@ async function updateLeaveStatus(rowNumber, newStatus) {
   }
 }
 
-// Mulakan Aplikasi
+// Mulakan Aplikasi & Muat Turun Tetapan Tajuk/Logo Terkini
+applyBrandingToHeader();
+fetchRemoteBranding();
 switchTab('home');
