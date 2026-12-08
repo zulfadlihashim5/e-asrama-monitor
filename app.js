@@ -326,21 +326,25 @@ function renderPelajar(container) {
     <!-- Profil Pelajar dari sPENDAFTARAN -->
     <div class="ios-card p-4 space-y-2.5">
       <div class="flex items-center justify-between">
-        <h3 class="text-sm font-extrabold text-slate-900">Profil Pelajar (sPENDAFTARAN)</h3>
+        <div>
+          <h3 class="text-sm font-extrabold text-slate-900">Profil Pelajar (sPENDAFTARAN)</h3>
+          <p class="text-[10px] text-slate-400">Ruangan kosong ditandakan sebagai maklumat tidak lengkap</p>
+        </div>
         <button onclick="refreshStudentData()" class="text-xs font-bold text-blue-600 flex items-center gap-1">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Segar Semula
         </button>
       </div>
       <div class="divide-y divide-slate-100 text-xs">
-        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">No. Kad Pengenalan</span>${formatProfileValue(profile.noIc)}</div>
-        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Jantina</span>${formatProfileValue(profile.jantina)}</div>
-        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Kelas</span>${formatProfileValue(profile.kelas)}</div>
-        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Dorm Asrama</span>${formatProfileValue(profile.dorm)}</div>
-        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">No. Tel Pelajar</span>${formatProfileValue(profile.noTelPelajar)}</div>
-        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Nama Penjaga</span>${formatProfileValue(profile.namaPenjaga1)}</div>
-        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">No. Tel Penjaga</span>${formatProfileValue(profile.noTelPenjaga1)}</div>
-        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Hubungan</span>${formatProfileValue(profile.hubungan1)}</div>
-        <div class="py-2 flex flex-col gap-1"><span class="text-slate-500">Alamat Rumah</span>${formatProfileValue(profile.alamat)}</div>
+        ${(profile.fields && profile.fields.length > 0) ? profile.fields.map(f => `
+          <div class="py-2.5 flex justify-between items-start gap-3">
+            <span class="text-slate-500 shrink-0 max-w-[45%]">${f.label}</span>
+            <div class="text-right break-words">${formatProfileValue(f.value)}</div>
+          </div>
+        `).join('') : `
+          <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Nama</span>${formatProfileValue(profile.nama)}</div>
+          <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Kelas</span>${formatProfileValue(profile.kelas)}</div>
+          <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Dorm</span>${formatProfileValue(profile.dorm)}</div>
+        `}
       </div>
     </div>
 
