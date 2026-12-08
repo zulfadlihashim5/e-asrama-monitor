@@ -138,7 +138,6 @@ async function fetchRemoteBranding() {
   } catch (e) {}
 }
 
-// Selaraskan data anak Penjaga secara senyap di latar belakang supaya sentiasa sepadan dengan Portal Pelajar
 async function syncGuardianDataSilent() {
   if (!state.guardianChildData || !state.guardianChildData.profile || !state.guardianChildData.profile.email) return;
   try {
@@ -205,7 +204,7 @@ async function callApi(payload) {
 }
 
 // ==========================================
-// 3. ANALITIK & SEMAKAN N HARI BERTURUT-TURUT 'ADA' (SELARAS PELAJAR & PENJAGA)
+// 3. ANALITIK & SEMAKAN N HARI BERTURUT-TURUT 'ADA'
 // ==========================================
 function evaluateConsecutiveAdaEligibility(dataObj) {
   const requiredDays = Number(
@@ -214,7 +213,6 @@ function evaluateConsecutiveAdaEligibility(dataObj) {
     3
   );
 
-  // Semak senarai rekod gabungan (rawAttendance) atau ringkasan harian (attendance)
   const rawRecords = dataObj && Array.isArray(dataObj.rawAttendance) ? dataObj.rawAttendance : [];
   const summaryRecords = dataObj && Array.isArray(dataObj.attendance) ? dataObj.attendance : [];
   const sourceList = rawRecords.length > 0 ? rawRecords : summaryRecords;
@@ -262,7 +260,6 @@ function formatProfileValue(val) {
   return `<span class="text-xs font-bold text-slate-800">${val}</span>`;
 }
 
-// Dapatkan Nama Hari dalam Bahasa Melayu (ISNIN - AHAD)
 function getMalayDayName(isoDate, displayDate) {
   const hariList = ["AHAD", "ISNIN", "SELASA", "RABU", "KHAMIS", "JUMAAT", "SABTU"];
   if (isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
@@ -278,7 +275,6 @@ function getMalayDayName(isoDate, displayDate) {
   return "";
 }
 
-// Kad Bersepadu Kehadiran Pagi (sKEHADIRAN) & Kehadiran Malam (SURAU MAGHRIB)
 function renderCombinedAttendanceCardHtml(r) {
   const isAda = r.overallStatus === 'ADA' || (r.pagiHadir && r.malamHadir);
   const hariName = getMalayDayName(r.isoDate, r.displayDate);
@@ -620,8 +616,9 @@ function renderPelajar(container) {
               l.status === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
             }">${l.status}</span>
           </div>
-          <p class="text-xs font-bold text-slate-800">Tarikh Keluar: ${l.tarikhMohon}</p>
-          <p class="text-xs font-bold text-slate-800">Tarikh Pulang: ${l.tarikhPulang}</p>
+          <p class="text-[11px] text-slate-500">Tarikh Mohon: <span class="font-semibold text-slate-700">${l.tarikhMohon}</span></p>
+          <p class="text-xs font-bold text-slate-800">Tarikh Keluar Asrama: ${l.tarikhKeluar || '-'}</p>
+          <p class="text-xs font-bold text-slate-800">Tarikh Pulang Asrama: ${l.tarikhPulang || '-'}</p>
         </div>
       `).join('')}
     </div>
@@ -672,7 +669,6 @@ async function handleStudentLogin() {
       eligibility: res.eligibility || null,
       leaves: res.leaves
     };
-    // Selaraskan juga data penjaga jika anak yang sama sedang dipautkan
     if (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.email === email) {
       state.guardianChildData = { ...state.studentData };
       localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
@@ -794,7 +790,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA (SELARAS KELAYAKAN DENGAN PORTAL PELAJAR)
+// 6. PORTAL PENJAGA (BORANG KALENDAR + SEMAK PERTINDIHAN TARIKH)
 // ==========================================
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
@@ -897,8 +893,9 @@ function renderPenjaga(container) {
               l.status === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
             }">${l.status}</span>
           </div>
-          <p class="text-xs font-bold text-slate-800">Tarikh Mohon / Keluar: ${l.tarikhMohon}</p>
-          <p class="text-xs font-bold text-slate-800">Tarikh Pulang: ${l.tarikhPulang}</p>
+          <p class="text-[11px] text-slate-500">Tarikh Mohon: <span class="font-semibold text-slate-700">${l.tarikhMohon}</span></p>
+          <p class="text-xs font-bold text-slate-800">Tarikh Keluar Asrama: ${l.tarikhKeluar || '-'}</p>
+          <p class="text-xs font-bold text-slate-800">Tarikh Pulang Asrama: ${l.tarikhPulang || '-'}</p>
         </div>
       `).join('')}
     </div>
@@ -990,29 +987,118 @@ function unlinkGuardianChild() {
   renderCurrentTab();
 }
 
+// Semak Pertindihan Tarikh Permohonan di Bahagian Antaramuka Web
+function findOverlappingLeave(keluarIso, pulangIso, leavesList) {
+  if (!keluarIso || !pulangIso || !Array.isArray(leavesList)) return null;
+  return leavesList.find(l => {
+    const st = String(l.status || "").toUpperCase();
+    if (st === "DITOLAK") return false;
+    if (!l.keluarIso || !l.pulangIso) return false;
+    return keluarIso <= l.pulangIso && pulangIso >= l.keluarIso;
+  }) || null;
+}
+
+function validateLeaveDatesLive() {
+  const keluarEl = document.getElementById('leave-keluar');
+  const pulangEl = document.getElementById('leave-pulang');
+  const warnBox = document.getElementById('leave-date-warning');
+  const submitBtn = document.getElementById('btn-submit-leave');
+  if (!keluarEl || !pulangEl || !warnBox || !submitBtn) return;
+
+  const keluarVal = keluarEl.value;
+  const pulangVal = pulangEl.value;
+
+  if (keluarVal) {
+    pulangEl.min = keluarVal;
+  }
+
+  if (!keluarVal || !pulangVal) {
+    warnBox.classList.add('hidden');
+    submitBtn.disabled = false;
+    submitBtn.classList.remove('opacity-50');
+    return;
+  }
+
+  if (pulangVal < keluarVal) {
+    warnBox.innerHTML = `<i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i><span>Tarikh Pulang Asrama tidak boleh lebih awal daripada Tarikh Keluar Asrama.</span>`;
+    warnBox.classList.remove('hidden');
+    submitBtn.disabled = true;
+    submitBtn.classList.add('opacity-50');
+    lucide.createIcons();
+    return;
+  }
+
+  const leaves = (state.guardianChildData && state.guardianChildData.leaves) || [];
+  const overlap = findOverlappingLeave(keluarVal, pulangVal, leaves);
+  if (overlap) {
+    warnBox.innerHTML = `<i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i><span>Tarikh bertindih dengan Permohonan #${overlap.bil} (${overlap.tarikhKeluar} hingga ${overlap.tarikhPulang} • ${overlap.status}). Sila pilih tarikh lain.</span>`;
+    warnBox.classList.remove('hidden');
+    submitBtn.disabled = true;
+    submitBtn.classList.add('opacity-50');
+    lucide.createIcons();
+    return;
+  }
+
+  warnBox.classList.add('hidden');
+  submitBtn.disabled = false;
+  submitBtn.classList.remove('opacity-50');
+}
+
 function openLeaveRequestModal() {
-  const { profile } = state.guardianChildData;
+  const { profile, leaves } = state.guardianChildData;
+  const todayIso = new Date().toISOString().split('T')[0];
+
+  const activeLeaves = (leaves || []).filter(l => String(l.status || "").toUpperCase() !== "DITOLAK" && l.tarikhKeluar && l.tarikhKeluar !== "-");
+
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-extrabold text-blue-950">Borang Balik Kampung</h3>
         <button onclick="closeModal()" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
+
       <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-100 text-xs space-y-0.5">
         <p class="font-extrabold text-blue-950">${profile.nama}</p>
         <p class="text-slate-600">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
+        <p class="text-[10px] font-bold text-blue-700 pt-0.5">*Tarikh Mohon direkodkan secara automatik oleh sistem</p>
       </div>
+
+      ${activeLeaves.length > 0 ? `
+        <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1">
+          <p class="font-extrabold">Tarikh Telah Dipohon (Tidak Boleh Bertindih):</p>
+          ${activeLeaves.slice(0, 3).map(al => `
+            <p class="text-[10px]">• ${al.tarikhKeluar} hingga ${al.tarikhPulang} (${al.status})</p>
+          `).join('')}
+        </div>
+      ` : ''}
+
       <div class="space-y-2.5">
         <div>
-          <label class="text-xs font-bold text-slate-700 block mb-1">Tarikh & Masa Mohon / Keluar Asrama</label>
-          <input id="leave-mohon" type="text" placeholder="Cth: 11/12/2026 (3:00 Petang)" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs" />
+          <label class="text-xs font-bold text-slate-700 block mb-1">Tarikh Keluar Asrama</label>
+          <input
+            id="leave-keluar"
+            type="date"
+            min="${todayIso}"
+            onchange="validateLeaveDatesLive()"
+            class="w-full bg-white px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+          />
         </div>
+
         <div>
-          <label class="text-xs font-bold text-slate-700 block mb-1">Tarikh & Masa Pulang ke Asrama</label>
-          <input id="leave-pulang" type="text" placeholder="Cth: 13/12/2026 (6:00 Petang)" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs" />
+          <label class="text-xs font-bold text-slate-700 block mb-1">Tarikh Pulang Asrama</label>
+          <input
+            id="leave-pulang"
+            type="date"
+            min="${todayIso}"
+            onchange="validateLeaveDatesLive()"
+            class="w-full bg-white px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+          />
         </div>
-        <button id="btn-submit-leave" onclick="submitLeaveRequest()" class="w-full py-3 bg-blue-600 text-white font-extrabold text-xs rounded-xl shadow">
-          Hantar Permohonan ke sPERMOHONAN BALIK KAMPUNG
+
+        <div id="leave-date-warning" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700 flex items-center gap-2"></div>
+
+        <button id="btn-submit-leave" onclick="submitLeaveRequest()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow transition">
+          Hantar Permohonan Balik Kampung
         </button>
       </div>
     </div>
@@ -1020,12 +1106,23 @@ function openLeaveRequestModal() {
 }
 
 async function submitLeaveRequest() {
-  const { profile } = state.guardianChildData;
-  const tarikhMohon = document.getElementById('leave-mohon').value.trim();
+  const { profile, leaves } = state.guardianChildData;
+  const tarikhKeluar = document.getElementById('leave-keluar').value.trim();
   const tarikhPulang = document.getElementById('leave-pulang').value.trim();
 
-  if (!tarikhMohon || !tarikhPulang) {
-    showToast("Sila isi tarikh mohon dan tarikh pulang.");
+  if (!tarikhKeluar || !tarikhPulang) {
+    showToast("Sila pilih Tarikh Keluar Asrama dan Tarikh Pulang Asrama daripada kalendar.");
+    return;
+  }
+
+  if (tarikhPulang < tarikhKeluar) {
+    showToast("Tarikh Pulang Asrama tidak boleh lebih awal daripada Tarikh Keluar Asrama.");
+    return;
+  }
+
+  const overlap = findOverlappingLeave(tarikhKeluar, tarikhPulang, leaves);
+  if (overlap) {
+    showToast(`Tarikh bertindih dengan Permohonan #${overlap.bil} (${overlap.tarikhKeluar} - ${overlap.tarikhPulang}).`);
     return;
   }
 
@@ -1036,7 +1133,7 @@ async function submitLeaveRequest() {
   const res = await callApi({
     action: 'submitLeave',
     email: profile.email,
-    tarikhMohon,
+    tarikhKeluar,
     tarikhPulang
   });
 
@@ -1046,7 +1143,7 @@ async function submitLeaveRequest() {
     await refreshGuardianData();
   } else {
     btn.disabled = false;
-    btn.textContent = "Hantar Permohonan ke sPERMOHONAN BALIK KAMPUNG";
+    btn.textContent = "Hantar Permohonan Balik Kampung";
     showToast(res.message || "Gagal menghantar permohonan.");
   }
 }
@@ -1347,8 +1444,9 @@ function renderAdmin(container) {
             <p class="text-[11px] text-slate-500">${l.email}</p>
           </div>
           <div class="text-[11px] text-slate-700 bg-white p-2.5 rounded-xl border border-blue-100 space-y-0.5">
-            <p><strong>Tarikh Mohon / Keluar:</strong> ${l.tarikhMohon}</p>
-            <p><strong>Tarikh Pulang:</strong> ${l.tarikhPulang}</p>
+            <p><strong>Tarikh Mohon:</strong> ${l.tarikhMohon}</p>
+            <p><strong>Tarikh Keluar Asrama:</strong> ${l.tarikhKeluar || '-'}</p>
+            <p><strong>Tarikh Pulang Asrama:</strong> ${l.tarikhPulang || '-'}</p>
           </div>
           <div class="grid grid-cols-2 gap-2 pt-1">
             <button onclick="updateLeaveStatus(${l.rowNumber}, 'DILULUSKAN')" class="py-2 bg-blue-600 text-white text-xs font-bold rounded-xl active:scale-95">
