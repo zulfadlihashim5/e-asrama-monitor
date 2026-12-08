@@ -46,7 +46,8 @@ let state = {
   currentTab: 'home',
   studentData: JSON.parse(sessionStorage.getItem('easrama_student_data')) || null,
   guardianChildData: JSON.parse(localStorage.getItem('easrama_guardian_data')) || null,
-  studentDateFilter: '',
+  analitikStartDate: '',
+  analitikEndDate: '',
   guardianDateFilter: '',
   adminPass: sessionStorage.getItem('easrama_admin_pass') || null,
   adminLeaves: [],
@@ -127,20 +128,12 @@ function formatProfileValue(val) {
   return `<span class="text-xs font-bold text-slate-800">${val}</span>`;
 }
 
-// Komponen Senarai Kehadiran dari sKEHADIRAN + Penapis Tarikh (Terkini di Atas)
-function renderAttendanceSectionHtml(rawRecords, selectedDate, roleType) {
+// Komponen Penapis Tarikh Tunggal untuk Portal Penjaga
+function renderGuardianAttendanceSectionHtml(rawRecords, selectedDate) {
   const records = Array.isArray(rawRecords) ? rawRecords : [];
   const filtered = selectedDate
     ? records.filter(r => r.isoDate === selectedDate)
     : records;
-
-  const onChangeFn = roleType === 'student'
-    ? `setStudentDateFilter(this.value)`
-    : `setGuardianDateFilter(this.value)`;
-
-  const resetFn = roleType === 'student'
-    ? `setStudentDateFilter('')`
-    : `setGuardianDateFilter('')`;
 
   return `
     <div class="ios-card p-4 space-y-3">
@@ -154,7 +147,6 @@ function renderAttendanceSectionHtml(rawRecords, selectedDate, roleType) {
         </span>
       </div>
 
-      <!-- Bar Penapis Tarikh -->
       <div class="flex items-center gap-2 bg-slate-50 p-2.5 rounded-2xl border border-slate-200/80">
         <div class="flex items-center gap-1.5 text-slate-500 pl-1 shrink-0">
           <i data-lucide="calendar" class="w-4 h-4 text-blue-600"></i>
@@ -163,17 +155,16 @@ function renderAttendanceSectionHtml(rawRecords, selectedDate, roleType) {
         <input
           type="date"
           value="${selectedDate}"
-          onchange="${onChangeFn}"
+          onchange="setGuardianDateFilter(this.value)"
           class="flex-1 bg-white px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
         />
         ${selectedDate ? `
-          <button onclick="${resetFn}" class="bg-slate-900 text-white text-[11px] font-bold px-3 py-1.5 rounded-xl shrink-0">
+          <button onclick="setGuardianDateFilter('')" class="bg-slate-900 text-white text-[11px] font-bold px-3 py-1.5 rounded-xl shrink-0">
             Semua
           </button>
         ` : ''}
       </div>
 
-      <!-- Senarai Kad Kehadiran -->
       <div class="space-y-2.5 max-h-[420px] overflow-y-auto pr-0.5">
         ${filtered.length === 0 ? `
           <div class="text-center py-6 space-y-1">
@@ -203,13 +194,24 @@ function renderAttendanceSectionHtml(rawRecords, selectedDate, roleType) {
   `;
 }
 
-function setStudentDateFilter(val) {
-  state.studentDateFilter = val;
+function setGuardianDateFilter(val) {
+  state.guardianDateFilter = val;
   renderCurrentTab();
 }
 
-function setGuardianDateFilter(val) {
-  state.guardianDateFilter = val;
+function setAnalitikStartDate(val) {
+  state.analitikStartDate = val;
+  renderCurrentTab();
+}
+
+function setAnalitikEndDate(val) {
+  state.analitikEndDate = val;
+  renderCurrentTab();
+}
+
+function resetAnalitikDateFilter() {
+  state.analitikStartDate = '';
+  state.analitikEndDate = '';
   renderCurrentTab();
 }
 
@@ -294,7 +296,7 @@ function renderHome(container) {
             </div>
             <div>
               <p class="text-xs font-extrabold text-slate-900">Pelajar Asrama</p>
-              <p class="text-[11px] text-slate-500">Semak profil, rekod sKEHADIRAN & jana QR</p>
+              <p class="text-[11px] text-slate-500">Semak profil, jana QR & status pulang</p>
             </div>
           </div>
           <span class="text-xs font-bold bg-slate-100 text-blue-600 px-3 py-1.5 rounded-full">Masuk</span>
@@ -336,7 +338,7 @@ function copyText(txt) {
 }
 
 // ==========================================
-// 5. PORTAL PELAJAR (sKEHADIRAN + PENAPIS TARIKH + PROFIL + QR)
+// 5. PORTAL PELAJAR (TANPA REKOD KEHADIRAN - KEHADIRAN DI TAB ANALITIK SAHAJA)
 // ==========================================
 function renderPelajar(container) {
   if (!state.studentData) {
@@ -379,7 +381,7 @@ function renderPelajar(container) {
     return;
   }
 
-  const { profile, attendance, rawAttendance, leaves } = state.studentData;
+  const { profile, attendance, leaves } = state.studentData;
   const missed = hasMissedAttendance(attendance);
   const rate = getAttendanceRate(attendance);
 
@@ -407,10 +409,11 @@ function renderPelajar(container) {
         </div>
         <span class="text-lg font-extrabold ${missed ? 'text-rose-700' : 'text-emerald-700'}">${rate}%</span>
       </div>
-    </div>
 
-    <!-- Rekod Kehadiran dari sKEHADIRAN dengan Penapis Tarikh -->
-    ${renderAttendanceSectionHtml(rawAttendance, state.studentDateFilter, 'student')}
+      <button onclick="switchTab('analitik')" class="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 transition">
+        <i data-lucide="bar-chart-3" class="w-4 h-4"></i> Lihat Rekod Kehadiran Penuh di Tab Analitik
+      </button>
+    </div>
 
     <!-- Profil Pelajar dari sPENDAFTARAN -->
     <div class="ios-card p-4 space-y-2.5">
@@ -510,7 +513,8 @@ async function handleStudentLogin() {
       rawAttendance: res.rawAttendance || [],
       leaves: res.leaves
     };
-    state.studentDateFilter = '';
+    state.analitikStartDate = '';
+    state.analitikEndDate = '';
     sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
     showToast("Log masuk berjaya!");
     renderCurrentTab();
@@ -521,7 +525,7 @@ async function handleStudentLogin() {
 
 async function refreshStudentData() {
   if (!state.studentData) return;
-  showToast("Mengemas kini rekod sKEHADIRAN...");
+  showToast("Mengemas kini data dari eHADIR...");
   const res = await callApi({ action: 'guardianAccess', email: state.studentData.profile.email });
   if (res.status === 'success') {
     state.studentData = {
@@ -532,13 +536,14 @@ async function refreshStudentData() {
     };
     sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
     renderCurrentTab();
-    showToast("Rekod kehadiran berjaya dikemas kini.");
+    showToast("Data berjaya dikemas kini.");
   }
 }
 
 function logoutStudent() {
   state.studentData = null;
-  state.studentDateFilter = '';
+  state.analitikStartDate = '';
+  state.analitikEndDate = '';
   sessionStorage.removeItem('easrama_student_data');
   renderCurrentTab();
 }
@@ -699,7 +704,7 @@ function renderPenjaga(container) {
     </div>
 
     <!-- Pemantauan Kehadiran Harian Anak (sKEHADIRAN) dengan Penapis Tarikh -->
-    ${renderAttendanceSectionHtml(rawAttendance, state.guardianDateFilter, 'guardian')}
+    ${renderGuardianAttendanceSectionHtml(rawAttendance, state.guardianDateFilter)}
 
     <!-- Rekod Permohonan Balik Kampung Anak -->
     <div class="ios-card p-4 space-y-2.5">
@@ -863,7 +868,7 @@ async function submitLeaveRequest() {
 }
 
 // ==========================================
-// 7. TAB REKOD HARIAN (ANALITIK)
+// 7. TAB ANALITIK (SEMUA TARIKH + PENAPIS TARIKH MULA & TARIKH AKHIR)
 // ==========================================
 function renderAnalitik(container) {
   const activeRecord = state.studentData || state.guardianChildData;
@@ -890,6 +895,25 @@ function renderAnalitik(container) {
   const rate = getAttendanceRate(attendance);
   const missed = hasMissedAttendance(attendance);
 
+  const records = Array.isArray(rawAttendance) ? rawAttendance : [];
+  const start = state.analitikStartDate;
+  const end = state.analitikEndDate;
+  const isFiltered = Boolean(start || end);
+
+  // Tapis rekod mengikut Tarikh Mula & Tarikh Akhir (format YYYY-MM-DD boleh dibanding terus)
+  const filteredRecords = records.filter(r => {
+    const d = r.isoDate || "";
+    if (!d) return false;
+    if (start && d < start) return false;
+    if (end && d > end) return false;
+    return true;
+  });
+
+  let rangeBadgeText = "Semua Tarikh";
+  if (start && end) rangeBadgeText = `${start} → ${end}`;
+  else if (start) rangeBadgeText = `Dari ${start}`;
+  else if (end) rangeBadgeText = `Hingga ${end}`;
+
   container.innerHTML = `
     <div class="ios-card p-4 space-y-3">
       <div class="flex items-center justify-between">
@@ -903,11 +927,79 @@ function renderAnalitik(container) {
       </div>
     </div>
 
-    ${renderAttendanceSectionHtml(
-      rawAttendance,
-      state.studentData ? state.studentDateFilter : state.guardianDateFilter,
-      state.studentData ? 'student' : 'guardian'
-    )}
+    <div class="ios-card p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm font-extrabold text-slate-900">Rekod Kehadiran (sKEHADIRAN)</h3>
+          <p class="text-[10px] text-slate-400">Susunan tarikh terkini di atas • Dipaparkan: ${filteredRecords.length} daripada ${records.length} rekod</p>
+        </div>
+        <button onclick="resetAnalitikDateFilter()" class="text-[11px] font-extrabold px-3 py-1.5 rounded-xl transition shrink-0 ${
+          !isFiltered ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-900 text-white hover:bg-slate-800'
+        }">
+          Semua Tarikh
+        </button>
+      </div>
+
+      <!-- Penapis Jangka Masa (Tarikh Mula & Tarikh Akhir) -->
+      <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-bold text-slate-600 flex items-center gap-1.5">
+            <i data-lucide="calendar-range" class="w-3.5 h-3.5 text-blue-600"></i> Tapis Mengikut Tempoh Tarikh
+          </span>
+          <span class="text-[10px] font-extrabold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-full">
+            ${rangeBadgeText}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-[10px] font-bold text-slate-500 block mb-1">Tarikh Mula</label>
+            <input
+              type="date"
+              value="${start}"
+              onchange="setAnalitikStartDate(this.value)"
+              class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+            />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-500 block mb-1">Tarikh Akhir</label>
+            <input
+              type="date"
+              value="${end}"
+              onchange="setAnalitikEndDate(this.value)"
+              class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Senarai Rekod Kehadiran Penuh -->
+      <div class="space-y-2.5">
+        ${filteredRecords.length === 0 ? `
+          <div class="text-center py-6 space-y-1">
+            <p class="text-xs font-bold text-slate-500">Tiada rekod kehadiran dijumpai dalam tempoh tarikh yang dipilih.</p>
+            <p class="text-[10px] text-slate-400">Tekan butang <strong>Semua Tarikh</strong> di atas untuk melihat keseluruhan rekod.</p>
+          </div>
+        ` : filteredRecords.map(r => `
+          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-extrabold text-slate-900">${r.displayDate}</span>
+                <span class="text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">${r.time}</span>
+              </div>
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                ${r.status}
+              </span>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] pt-1 border-t border-slate-200/60">
+              <span class="font-semibold text-slate-600">${r.statusKehadiran !== '-' ? r.statusKehadiran : r.sesi}</span>
+              ${r.program && r.program !== '-' ? `<span class="text-[10px] font-bold bg-slate-200/70 text-slate-700 px-2 py-0.5 rounded">${r.program}</span>` : ''}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
   `;
 }
 
