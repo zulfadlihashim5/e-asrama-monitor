@@ -96,7 +96,7 @@ async function callApi(payload) {
 }
 
 // ==========================================
-// 3. ANALITIK KELAYAKAN KEHADIRAN
+// 3. ANALITIK KELAYAKAN KEHADIRAN & FOTO
 // ==========================================
 function hasMissedAttendance(attendanceList) {
   if (!attendanceList || attendanceList.length === 0) return true;
@@ -123,6 +123,22 @@ function formatProfileValue(val) {
     return `<span class="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">MAKLUMAT TIDAK LENGKAP</span>`;
   }
   return `<span class="text-xs font-bold text-slate-800">${val}</span>`;
+}
+
+function renderStudentPhotoHtml(photoUrl, sizeClass = "w-16 h-20") {
+  if (photoUrl) {
+    return `
+      <div class="${sizeClass} rounded-2xl overflow-hidden border-2 border-blue-100 bg-slate-100 shrink-0 shadow-xs">
+        <img src="${photoUrl}" alt="Foto Passport Pelajar" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='<div class=\\'w-full h-full flex flex-col items-center justify-center text-slate-400 p-1 text-center\\'><i data-lucide=\\'user\\' class=\\'w-6 h-6\\'></i><span class=\\'text-[8px] font-bold leading-tight mt-0.5\\'>TIADA FOTO</span></div>'; lucide.createIcons();" />
+      </div>
+    `;
+  }
+  return `
+    <div class="${sizeClass} rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50 flex flex-col items-center justify-center text-amber-700 p-1 text-center shrink-0">
+      <i data-lucide="user" class="w-5 h-5"></i>
+      <span class="text-[8px] font-extrabold leading-tight mt-1">TIADA FOTO</span>
+    </div>
+  `;
 }
 
 // ==========================================
@@ -248,7 +264,7 @@ function copyText(txt) {
 }
 
 // ==========================================
-// 5. PORTAL PELAJAR (PROFIL DINAMIK sPENDAFTARAN + QR)
+// 5. PORTAL PELAJAR (GAMBAR PASSPORT + PROFIL + QR)
 // ==========================================
 function renderPelajar(container) {
   if (!state.studentData) {
@@ -297,15 +313,18 @@ function renderPelajar(container) {
 
   container.innerHTML = `
     <div class="ios-card p-4 space-y-3">
-      <div class="flex items-start justify-between">
-        <div>
-          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
-            KELAS: ${profile.kelas} • DORM: ${profile.dorm}
-          </span>
-          <h2 class="text-base font-extrabold text-slate-900 mt-1.5">${profile.nama}</h2>
-          <p class="text-xs text-slate-500">${profile.email}</p>
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-start gap-3">
+          ${renderStudentPhotoHtml(profile.photoUrl, "w-16 h-20")}
+          <div>
+            <span class="text-[10px] font-extrabold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+              KELAS: ${profile.kelas} • DORM: ${profile.dorm}
+            </span>
+            <h2 class="text-sm font-extrabold text-slate-900 mt-1.5 leading-snug">${profile.nama}</h2>
+            <p class="text-[11px] text-slate-500 mt-0.5 break-all">${profile.email}</p>
+          </div>
         </div>
-        <button onclick="logoutStudent()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl">Keluar</button>
+        <button onclick="logoutStudent()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl shrink-0">Keluar</button>
       </div>
 
       <div class="p-3 rounded-2xl ${missed ? 'bg-rose-50 border border-rose-200' : 'bg-emerald-50 border border-emerald-200'} flex items-center justify-between">
@@ -333,6 +352,10 @@ function renderPelajar(container) {
         </button>
       </div>
       <div class="divide-y divide-slate-100 text-xs">
+        <div class="py-2.5 flex justify-between items-center gap-3">
+          <span class="text-slate-500">Photo Passport Berbaju Korporat</span>
+          <div>${profile.photoUrl ? '<span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded">DIMUAT NAIK</span>' : '<span class="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">MAKLUMAT TIDAK LENGKAP</span>'}</div>
+        </div>
         ${(profile.fields && profile.fields.length > 0) ? profile.fields.map(f => `
           <div class="py-2.5 flex justify-between items-start gap-3">
             <span class="text-slate-500 shrink-0 max-w-[45%]">${f.label}</span>
@@ -581,14 +604,17 @@ function renderPenjaga(container) {
 
   container.innerHTML = `
     <div class="ios-card p-4 space-y-3">
-      <div class="flex items-start justify-between">
-        <div>
-          <span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">ANAK DIPAUTKAN</span>
-          <h2 class="text-base font-extrabold text-slate-900 mt-1">${profile.nama}</h2>
-          <p class="text-xs text-slate-500">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
-          <p class="text-[11px] text-slate-400 mt-0.5">${profile.email}</p>
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex items-start gap-3">
+          ${renderStudentPhotoHtml(profile.photoUrl, "w-16 h-20")}
+          <div>
+            <span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">ANAK DIPAUTKAN</span>
+            <h2 class="text-sm font-extrabold text-slate-900 mt-1 leading-snug">${profile.nama}</h2>
+            <p class="text-xs text-slate-500">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
+            <p class="text-[11px] text-slate-400 mt-0.5 break-all">${profile.email}</p>
+          </div>
         </div>
-        <div class="flex flex-col gap-1.5 items-end">
+        <div class="flex flex-col gap-1.5 items-end shrink-0">
           <button onclick="unlinkGuardianChild()" class="text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-1.5 rounded-xl">Tukar Anak</button>
           <button onclick="refreshGuardianData()" class="text-[11px] font-bold text-blue-600 flex items-center gap-1">
             <i data-lucide="refresh-cw" class="w-3 h-3"></i> Kemas Kini
