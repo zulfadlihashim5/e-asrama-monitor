@@ -350,37 +350,18 @@ function resetAnalitikDateFilter() {
 }
 
 // ==========================================
-// 4. NAVIGASI & PAPARAN UTAMA (CONCEPT 2: ERGONOMIC ELEVATED DOCK)
+// 4. NAVIGASI & PAPARAN UTAMA (BAR NAVIGASI ASAL)
 // ==========================================
 function switchTab(tab) {
   state.currentTab = tab;
-
-  // Kemas kini gaya Kad Glassmorphism + Titik Emas Penunjuk Aktif (Concept 2)
-  ['pelajar', 'penjaga', 'analitik', 'admin'].forEach(t => {
-    const btn = document.getElementById(`nav-${t}`);
-    if (!btn) return;
-    const dot = btn.querySelector('.nav-dot');
-
-    if (t === tab) {
-      btn.className = "nav-btn flex flex-col items-center justify-center py-2 px-1 rounded-2xl bg-white/18 backdrop-blur-md border border-white/40 text-white shadow-[0_4px_15px_rgba(56,189,248,0.35)] scale-105 transition-all duration-200";
-      if (dot) dot.classList.remove('opacity-0');
-    } else {
-      btn.className = "nav-btn flex flex-col items-center justify-center py-2 px-1 rounded-2xl border border-transparent text-white/80 hover:text-white transition-all duration-200";
-      if (dot) dot.classList.add('opacity-0');
-    }
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.classList.remove('text-blue-600');
+    btn.classList.add('text-slate-400');
   });
-
-  // Butang HOME Terapung di Lengkungan Ergonomik Tengah
-  const homeCircle = document.getElementById('nav-home-circle');
-  const homeLabel = document.getElementById('nav-home-label');
-  if (homeCircle) {
-    if (tab === 'home') {
-      homeCircle.className = "w-15 h-15 rounded-full bg-gradient-to-b from-sky-300 via-blue-500 to-indigo-700 text-white flex items-center justify-center shadow-[0_8px_25px_rgba(56,189,248,0.75)] border-[3.5px] border-white ring-4 ring-sky-300/50 scale-105 transition-all duration-200";
-      if (homeLabel) homeLabel.className = "text-[10px] font-extrabold text-amber-300 tracking-wider uppercase";
-    } else {
-      homeCircle.className = "w-15 h-15 rounded-full bg-gradient-to-b from-sky-400 via-blue-600 to-indigo-800 text-white flex items-center justify-center shadow-[0_8px_20px_rgba(30,64,175,0.5)] border-[3.5px] border-white ring-4 ring-blue-400/30 transition-all duration-200";
-      if (homeLabel) homeLabel.className = "text-[10px] font-extrabold text-white/90 tracking-wider uppercase";
-    }
+  const activeBtn = document.getElementById(`nav-${tab}`);
+  if (activeBtn) {
+    activeBtn.classList.remove('text-slate-400');
+    activeBtn.classList.add('text-blue-600');
   }
 
   const badges = {
