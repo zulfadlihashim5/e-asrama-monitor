@@ -98,7 +98,8 @@ let state = {
   analitikStartDate: '',
   analitikEndDate: '',
   adminPass: sessionStorage.getItem('easrama_admin_pass') || null,
-  adminLeaves: [],
+  adminLeaves: JSON.parse(sessionStorage.getItem('easrama_admin_leaves')) || [],
+  adminLeaveFilter: 'PENDING', // 'PENDING' | 'APPROVED' | 'ALL'
   html5QrScanner: null,
   isLoading: false
 };
@@ -198,6 +199,21 @@ async function syncGuardianDataSilent() {
       };
       localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
       if (state.currentTab === 'penjaga') renderCurrentTab();
+    }
+  } catch (e) {}
+}
+
+async function syncAdminLeavesSilent() {
+  if (!state.adminPass) return;
+  try {
+    const res = await callApi({ action: 'adminGetLeaves', adminPass: state.adminPass });
+    if (res && res.status === 'success') {
+      state.adminLeaves = res.leaves || [];
+      sessionStorage.setItem('easrama_admin_leaves', JSON.stringify(state.adminLeaves));
+      if (res.requiredDays) state.branding.requiredDays = res.requiredDays;
+      if (res.leaveEnabled !== undefined) state.branding.leaveEnabled = Boolean(res.leaveEnabled);
+      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+      if (state.currentTab === 'admin') renderCurrentTab();
     }
   } catch (e) {}
 }
@@ -341,7 +357,6 @@ function renderCombinedAttendanceCardHtml(r) {
       </div>
 
       <div class="grid grid-cols-2 gap-2 text-[11px]">
-        <!-- Kehadiran Pagi (sKEHADIRAN) -->
         <div class="bg-white p-2.5 rounded-xl border ${r.pagiHadir ? 'border-blue-200' : 'border-rose-200/80'} space-y-1">
           <div class="flex items-center justify-between">
             <span class="text-[10px] font-bold text-slate-400">KEHADIRAN PAGI</span>
@@ -355,7 +370,6 @@ function renderCombinedAttendanceCardHtml(r) {
           `}
         </div>
 
-        <!-- Kehadiran Malam (SURAU MAGHRIB) -->
         <div class="bg-white p-2.5 rounded-xl border ${r.malamHadir ? 'border-blue-200' : 'border-rose-200/80'} space-y-1">
           <div class="flex items-center justify-between">
             <span class="text-[10px] font-bold text-slate-400">KEHADIRAN MALAM</span>
@@ -428,6 +442,8 @@ function switchTab(tab) {
 
   if (tab === 'penjaga' && state.guardianChildData) {
     syncGuardianDataSilent();
+  } else if (tab === 'admin' && state.adminPass) {
+    syncAdminLeavesSilent();
   }
 
   renderCurrentTab();
@@ -973,7 +989,7 @@ function renderPenjaga(container) {
       ${actionBoxHtml}
     </div>
 
-    <!-- Rekod Permohonan Balik Kampung Anak (Dengan Format '8 Dis 2026' + Butang Edit & Padam) -->
+    <!-- Rekod Permohonan Balik Kampung Anak -->
     <div class="ios-card p-4 space-y-2.5 border border-blue-100">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-extrabold text-blue-950">Rekod Permohonan Balik Kampung</h3>
@@ -1530,7 +1546,6 @@ function renderAnalitik(container) {
         </button>
       </div>
 
-      <!-- Penapis Jangka Masa (Tarikh Mula & Tarikh Akhir) -->
       <div class="bg-blue-50/60 p-3 rounded-2xl border border-blue-100 space-y-2">
         <div class="flex items-center justify-between">
           <span class="text-[11px] font-bold text-blue-900 flex items-center gap-1.5">
@@ -1563,7 +1578,6 @@ function renderAnalitik(container) {
         </div>
       </div>
 
-      <!-- DASHBOARD RINGKAS ANALISIS KEHADIRAN -->
       <div class="rounded-2xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-3.5 text-white space-y-3 shadow-sm">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-1.5">
@@ -1611,7 +1625,6 @@ function renderAnalitik(container) {
         `}
       </div>
 
-      <!-- Senarai Rekod Kehadiran Pagi + Malam -->
       <div class="space-y-2.5">
         ${filteredRecords.length === 0 ? `
           <div class="text-center py-6 space-y-1">
@@ -1625,8 +1638,13 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN (SUIS ON/OFF BUTTON + SYARAT HARI + TAJUK/LOGO + KELULUSAN)
+// 8. PANEL ADMIN / WARDEN (PENGESAHAN PUKAL + TAB BELUM LULUS & TELAH LULUS)
 // ==========================================
+function setAdminLeaveFilter(filterMode) {
+  state.adminLeaveFilter = filterMode;
+  renderCurrentTab();
+}
+
 function renderAdmin(container) {
   if (!state.adminPass) {
     container.innerHTML = `
@@ -1636,7 +1654,7 @@ function renderAdmin(container) {
         </div>
         <div>
           <h2 class="text-base font-extrabold text-blue-950">Panel Warden & Admin</h2>
-          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan kawalan butang balik kampung, syarat hari, tajuk/logo serta permohonan.</p>
+          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan pengesahan permohonan balik kampung, syarat hari, serta tajuk/logo sistem.</p>
         </div>
         <input id="admin-pass-input" type="password" placeholder="Kata laluan Admin" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs text-center font-bold" />
         <button id="btn-admin-login" onclick="loginAdmin()" class="w-full py-3 bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow">
@@ -1651,16 +1669,114 @@ function renderAdmin(container) {
   const currentReqDays = state.branding.requiredDays || 3;
   const isLeaveEnabled = state.branding.leaveEnabled !== false;
 
+  const allLeaves = Array.isArray(state.adminLeaves) ? state.adminLeaves : [];
+  const pendingLeaves = allLeaves.filter(l => {
+    const s = String(l.status || "").toUpperCase();
+    return s === "" || s === "MENUNGGU KELULUSAN";
+  });
+  const approvedLeaves = allLeaves.filter(l => String(l.status || "").toUpperCase() === "DILULUSKAN");
+
+  const currentFilter = state.adminLeaveFilter || 'PENDING';
+  let displayedLeaves = allLeaves;
+  if (currentFilter === 'PENDING') displayedLeaves = pendingLeaves;
+  else if (currentFilter === 'APPROVED') displayedLeaves = approvedLeaves;
+
   container.innerHTML = `
     <div class="ios-card p-4 flex items-center justify-between border border-blue-100">
       <div>
         <h2 class="text-base font-extrabold text-blue-950">Panel Kawalan Warden</h2>
-        <p class="text-xs text-slate-500">Kawalan Permohonan, Tetapan & Kelulusan</p>
+        <p class="text-xs text-slate-500">Pengesahan Pukal, Kawalan & Tetapan</p>
       </div>
       <div class="flex gap-2">
         <button onclick="loadAdminLeaves()" class="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-xl">Refresh</button>
         <button onclick="logoutAdmin()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl">Kunci</button>
       </div>
+    </div>
+
+    <!-- SENARAI PERMOHONAN BALIK KAMPUNG + PENGESAHAN PUKAL + PENAPIS BELUM LULUS / TELAH LULUS -->
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-extrabold text-blue-950">Permohonan Balik Kampung (${allLeaves.length})</h3>
+          <p class="text-[10px] text-slate-400">Belum Lulus: ${pendingLeaves.length} • Telah Lulus: ${approvedLeaves.length}</p>
+        </div>
+        <button onclick="loadAdminLeaves()" class="text-[11px] font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg flex items-center gap-1">
+          <i data-lucide="refresh-cw" class="w-3 h-3"></i> Muat Semula
+        </button>
+      </div>
+
+      <!-- Butang Pengesahan Pukal untuk Semua Permohonan Belum Lulus -->
+      ${pendingLeaves.length > 0 ? `
+        <div class="p-3 rounded-2xl bg-gradient-to-r from-blue-600 to-blue-800 text-white flex items-center justify-between gap-2 shadow-xs">
+          <div>
+            <p class="text-xs font-extrabold">${pendingLeaves.length} Permohonan Belum Diluluskan</p>
+            <p class="text-[10px] text-blue-100">Sahkan semua permohonan menunggu secara serentak</p>
+          </div>
+          <button id="btn-bulk-approve" onclick="confirmBulkApproveLeaves(${pendingLeaves.length})" class="bg-white text-blue-800 hover:bg-blue-50 text-xs font-extrabold px-3.5 py-2 rounded-xl shadow active:scale-95 transition shrink-0 flex items-center gap-1.5">
+            <i data-lucide="check-check" class="w-4 h-4"></i> Luluskan Semua (${pendingLeaves.length})
+          </button>
+        </div>
+      ` : ''}
+
+      <!-- Tab Penapis: Belum Lulus / Telah Lulus / Semua -->
+      <div class="grid grid-cols-3 gap-1.5 bg-blue-50/80 p-1.5 rounded-2xl border border-blue-100">
+        <button onclick="setAdminLeaveFilter('PENDING')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold transition ${
+          currentFilter === 'PENDING' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-blue-700'
+        }">
+          Belum Lulus (${pendingLeaves.length})
+        </button>
+        <button onclick="setAdminLeaveFilter('APPROVED')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold transition ${
+          currentFilter === 'APPROVED' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-blue-700'
+        }">
+          Telah Lulus (${approvedLeaves.length})
+        </button>
+        <button onclick="setAdminLeaveFilter('ALL')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold transition ${
+          currentFilter === 'ALL' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-blue-700'
+        }">
+          Semua (${allLeaves.length})
+        </button>
+      </div>
+
+      <!-- Senarai Kad Permohonan -->
+      ${displayedLeaves.length === 0 ? `
+        <p class="text-xs text-slate-400 text-center py-5">
+          ${currentFilter === 'PENDING'
+            ? 'Tiada permohonan yang sedang menunggu kelulusan.'
+            : currentFilter === 'APPROVED'
+            ? 'Belum ada permohonan yang diluluskan.'
+            : 'Tiada permohonan balik kampung dalam rekod.'}
+        </p>
+      ` : displayedLeaves.map(l => {
+        const stUpper = String(l.status || "").toUpperCase();
+        return `
+        <div class="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-extrabold text-blue-700">BIL #${l.bil} • ${l.kelas} • ${l.dorm}</span>
+            <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
+              stUpper === 'DILULUSKAN' ? 'bg-blue-600 text-white' :
+              stUpper === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
+            }">${l.status}</span>
+          </div>
+          <div>
+            <p class="text-xs font-extrabold text-blue-950">${l.nama}</p>
+            <p class="text-[11px] text-slate-500">${l.email}</p>
+          </div>
+          <div class="text-[11px] text-slate-700 bg-white p-2.5 rounded-xl border border-blue-100 space-y-0.5">
+            <p><strong>Tarikh Mohon:</strong> ${formatMalayDateLabel(l.tarikhMohon)}</p>
+            <p><strong>Tarikh Keluar Asrama:</strong> ${formatMalayDateLabel(l.tarikhKeluar)}</p>
+            <p><strong>Tarikh Pulang Asrama:</strong> ${formatMalayDateLabel(l.tarikhPulang)}</p>
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button onclick="updateLeaveStatus(${l.rowNumber}, 'DILULUSKAN')" class="py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl active:scale-95 transition">
+              Luluskan
+            </button>
+            <button onclick="updateLeaveStatus(${l.rowNumber}, 'DITOLAK')" class="py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl active:scale-95 transition">
+              Tolak
+            </button>
+          </div>
+        </div>
+      `;
+      }).join('')}
     </div>
 
     <!-- Suis Aktif / OFF Butang Permohonan Balik Kampung -->
@@ -1763,42 +1879,55 @@ function renderAdmin(container) {
         </button>
       </div>
     </div>
-
-    <!-- Senarai Permohonan Balik Kampung -->
-    <div class="ios-card p-4 space-y-3 border border-blue-100">
-      <h3 class="text-base font-extrabold text-blue-950">Senarai Permohonan Balik Kampung (${state.adminLeaves.length})</h3>
-      ${state.adminLeaves.length === 0 ? `
-        <p class="text-xs text-slate-400 text-center py-4">Tiada permohonan balik kampung dalam rekod.</p>
-      ` : state.adminLeaves.map(l => `
-        <div class="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] font-extrabold text-blue-700">BIL #${l.bil} • ${l.kelas} • ${l.dorm}</span>
-            <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
-              l.status === 'DILULUSKAN' ? 'bg-blue-600 text-white' :
-              l.status === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
-            }">${l.status}</span>
-          </div>
-          <div>
-            <p class="text-xs font-extrabold text-blue-950">${l.nama}</p>
-            <p class="text-[11px] text-slate-500">${l.email}</p>
-          </div>
-          <div class="text-[11px] text-slate-700 bg-white p-2.5 rounded-xl border border-blue-100 space-y-0.5">
-            <p><strong>Tarikh Mohon:</strong> ${formatMalayDateLabel(l.tarikhMohon)}</p>
-            <p><strong>Tarikh Keluar Asrama:</strong> ${formatMalayDateLabel(l.tarikhKeluar)}</p>
-            <p><strong>Tarikh Pulang Asrama:</strong> ${formatMalayDateLabel(l.tarikhPulang)}</p>
-          </div>
-          <div class="grid grid-cols-2 gap-2 pt-1">
-            <button onclick="updateLeaveStatus(${l.rowNumber}, 'DILULUSKAN')" class="py-2 bg-blue-600 text-white text-xs font-bold rounded-xl active:scale-95">
-              Luluskan
-            </button>
-            <button onclick="updateLeaveStatus(${l.rowNumber}, 'DITOLAK')" class="py-2 bg-rose-600 text-white text-xs font-bold rounded-xl active:scale-95">
-              Tolak
-            </button>
-          </div>
-        </div>
-      `).join('')}
-    </div>
   `;
+}
+
+function confirmBulkApproveLeaves(pendingCount) {
+  openModal(`
+    <div class="text-center space-y-3">
+      <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto">
+        <i data-lucide="check-check" class="w-6 h-6"></i>
+      </div>
+      <h3 class="text-base font-extrabold text-blue-950">Sahkan Semua (${pendingCount}) Permohonan?</h3>
+      <p class="text-xs text-slate-600 leading-relaxed">
+        Semua <strong>${pendingCount} permohonan</strong> yang berstatus <em>Menunggu Kelulusan</em> akan ditukar kepada <strong>DILULUSKAN</strong> secara pukal.
+      </p>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button onclick="closeModal()" class="py-2.5 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold">Batal</button>
+        <button id="btn-confirm-bulk-approve" onclick="executeBulkApproveLeaves()" class="py-2.5 bg-blue-600 text-white rounded-xl text-xs font-extrabold">Ya, Luluskan Semua</button>
+      </div>
+    </div>
+  `);
+}
+
+async function executeBulkApproveLeaves() {
+  const btn = document.getElementById('btn-confirm-bulk-approve');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Mengesahkan...";
+  }
+
+  const res = await callApi({
+    action: 'adminBulkApproveLeaves',
+    adminPass: state.adminPass,
+    newStatus: 'DILULUSKAN'
+  });
+
+  if (res.status === 'success') {
+    if (Array.isArray(res.leaves)) {
+      state.adminLeaves = res.leaves;
+      sessionStorage.setItem('easrama_admin_leaves', JSON.stringify(state.adminLeaves));
+    }
+    closeModal();
+    renderCurrentTab();
+    showToast(res.message || "Pengesahan pukal berjaya!");
+  } else {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Ya, Luluskan Semua";
+    }
+    showToast(res.message || "Gagal melaksanakan pengesahan pukal.");
+  }
 }
 
 async function toggleAdminLeaveButton(enableState) {
@@ -1942,6 +2071,7 @@ async function loginAdmin() {
   if (res.status === 'success') {
     state.adminPass = pass;
     state.adminLeaves = res.leaves || [];
+    sessionStorage.setItem('easrama_admin_leaves', JSON.stringify(state.adminLeaves));
     if (res.requiredDays) {
       state.branding.requiredDays = res.requiredDays;
     }
@@ -1964,6 +2094,7 @@ async function loadAdminLeaves() {
   const res = await callApi({ action: 'adminGetLeaves', adminPass: state.adminPass });
   if (res.status === 'success') {
     state.adminLeaves = res.leaves || [];
+    sessionStorage.setItem('easrama_admin_leaves', JSON.stringify(state.adminLeaves));
     if (res.requiredDays) {
       state.branding.requiredDays = res.requiredDays;
     }
@@ -1981,6 +2112,7 @@ function logoutAdmin() {
   state.adminLeaves = [];
   state.pendingLogoBase64 = null;
   sessionStorage.removeItem('easrama_admin_pass');
+  sessionStorage.removeItem('easrama_admin_leaves');
   renderCurrentTab();
 }
 
@@ -1993,16 +2125,23 @@ async function updateLeaveStatus(rowNumber, newStatus) {
     newStatus
   });
   if (res.status === 'success') {
+    if (Array.isArray(res.leaves)) {
+      state.adminLeaves = res.leaves;
+      sessionStorage.setItem('easrama_admin_leaves', JSON.stringify(state.adminLeaves));
+      renderCurrentTab();
+    } else {
+      await loadAdminLeaves();
+    }
     showToast(`Status dikemas kini kepada: ${newStatus}`);
-    await loadAdminLeaves();
   } else {
     showToast(res.message || "Gagal mengemas kini status.");
   }
 }
 
-// Mulakan Aplikasi, Kemas Kini Status Butang Pasang & Selaraskan Data Penjaga
+// Mulakan Aplikasi, Kemas Kini Status Butang Pasang & Selaraskan Data
 updateInstallButtonVisibility();
 applyBrandingToHeader();
 fetchRemoteBranding();
 syncGuardianDataSilent();
+syncAdminLeavesSilent();
 switchTab('home');
