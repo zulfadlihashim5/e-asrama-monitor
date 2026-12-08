@@ -99,14 +99,16 @@ async function callApi(payload) {
 }
 
 // ==========================================
-// 3. ANALITIK & KOMPONEN PAPARAN sKEHADIRAN
+// 3. ANALITIK & KOMPONEN PAPARAN KEHADIRAN PAGI + MALAM
 // ==========================================
 function hasMissedAttendance(attendanceList) {
   if (!attendanceList || attendanceList.length === 0) return true;
   return attendanceList.some(r =>
+    (r.pagi || "").toUpperCase().includes('TIDAK HADIR') ||
     (r.pagi || "").toUpperCase().includes('GAGAL') ||
+    (r.malam || "").toUpperCase().includes('TIDAK HADIR') ||
     (r.malam || "").toUpperCase().includes('GAGAL') ||
-    r.status === 'TIDAK LENGKAP'
+    (r.status !== 'ADA' && r.status !== 'LENGKAP')
   );
 }
 
@@ -115,8 +117,10 @@ function getAttendanceRate(attendanceList) {
   let totalSlots = attendanceList.length * 2;
   let attended = 0;
   attendanceList.forEach(r => {
-    if (!(r.pagi || "").toUpperCase().includes('GAGAL')) attended++;
-    if (!(r.malam || "").toUpperCase().includes('GAGAL')) attended++;
+    const p = (r.pagi || "").toUpperCase();
+    const m = (r.malam || "").toUpperCase();
+    if (!p.includes('TIDAK HADIR') && !p.includes('GAGAL')) attended++;
+    if (!m.includes('TIDAK HADIR') && !m.includes('GAGAL')) attended++;
   });
   return Math.round((attended / totalSlots) * 100);
 }
@@ -126,6 +130,56 @@ function formatProfileValue(val) {
     return `<span class="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">MAKLUMAT TIDAK LENGKAP</span>`;
   }
   return `<span class="text-xs font-bold text-slate-800">${val}</span>`;
+}
+
+// Kad Bersepadu Kehadiran Pagi (sKEHADIRAN) & Kehadiran Malam (SURAU MAGHRIB)
+function renderCombinedAttendanceCardHtml(r) {
+  const isAda = r.overallStatus === 'ADA' || (r.pagiHadir && r.malamHadir);
+
+  return `
+    <div class="p-3.5 rounded-2xl bg-slate-50 border ${isAda ? 'border-emerald-200/80' : 'border-slate-200/80'} space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-extrabold text-slate-900">${r.displayDate}</span>
+        </div>
+        <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
+          isAda ? 'bg-emerald-600 text-white shadow-xs' : 'bg-rose-100 text-rose-700'
+        }">
+          ${isAda ? 'ADA' : 'TIDAK LENGKAP'}
+        </span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 text-[11px]">
+        <!-- Kehadiran Pagi (sKEHADIRAN) -->
+        <div class="bg-white p-2.5 rounded-xl border ${r.pagiHadir ? 'border-emerald-200' : 'border-rose-200/80'} space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold text-slate-400">KEHADIRAN PAGI</span>
+            ${r.pagiHadir ? `<span class="text-[9px] font-extrabold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">${r.pagiTime.slice(0, 5)}</span>` : ''}
+          </div>
+          ${r.pagiHadir ? `
+            <p class="font-extrabold text-emerald-700 leading-tight">${r.pagiStatus}</p>
+            ${r.pagiProgram && r.pagiProgram !== '-' ? `<p class="text-[9px] text-slate-500 truncate">${r.pagiProgram}</p>` : ''}
+          ` : `
+            <p class="font-extrabold text-rose-600">TIDAK HADIR</p>
+          `}
+        </div>
+
+        <!-- Kehadiran Malam (SURAU MAGHRIB) -->
+        <div class="bg-white p-2.5 rounded-xl border ${r.malamHadir ? 'border-emerald-200' : 'border-rose-200/80'} space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold text-slate-400">KEHADIRAN MALAM</span>
+            ${r.malamHadir ? `<span class="text-[9px] font-extrabold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">${r.malamTime.slice(0, 5)}</span>` : ''}
+          </div>
+          ${r.malamHadir ? `
+            <p class="font-extrabold text-emerald-700 leading-tight">${r.malamStatus}</p>
+            ${r.malamLokasi && r.malamLokasi !== '-' ? `<p class="text-[9px] text-slate-500 truncate">${r.malamLokasi}</p>` : ''}
+          ` : `
+            <p class="font-extrabold text-rose-600">TIDAK HADIR</p>
+          `}
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 // Komponen Penapis Tarikh Tunggal untuk Portal Penjaga
@@ -139,8 +193,8 @@ function renderGuardianAttendanceSectionHtml(rawRecords, selectedDate) {
     <div class="ios-card p-4 space-y-3">
       <div class="flex items-center justify-between">
         <div>
-          <h3 class="text-sm font-extrabold text-slate-900">Rekod Kehadiran (sKEHADIRAN)</h3>
-          <p class="text-[10px] text-slate-400">Susunan tarikh terkini di atas • Jumlah: ${filtered.length} rekod</p>
+          <h3 class="text-sm font-extrabold text-slate-900">Kehadiran Pagi & Malam</h3>
+          <p class="text-[10px] text-slate-400">Susunan tarikh terkini di atas • Jumlah: ${filtered.length} hari</p>
         </div>
         <span class="text-[10px] font-extrabold bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full">
           ${selectedDate ? selectedDate : 'Semua Tarikh'}
@@ -165,30 +219,13 @@ function renderGuardianAttendanceSectionHtml(rawRecords, selectedDate) {
         ` : ''}
       </div>
 
-      <div class="space-y-2.5 max-h-[420px] overflow-y-auto pr-0.5">
+      <div class="space-y-2.5 max-h-[440px] overflow-y-auto pr-0.5">
         ${filtered.length === 0 ? `
           <div class="text-center py-6 space-y-1">
             <p class="text-xs font-bold text-slate-500">Tiada rekod kehadiran dijumpai${selectedDate ? ' pada tarikh ' + selectedDate : ''}.</p>
             <p class="text-[10px] text-slate-400">Pastikan penghantaran kehadiran dibuat menggunakan ID DELIMa rasmi.</p>
           </div>
-        ` : filtered.map(r => `
-          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5">
-                <span class="text-xs font-extrabold text-slate-900">${r.displayDate}</span>
-                <span class="text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">${r.time}</span>
-              </div>
-              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                ${r.status}
-              </span>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] pt-1 border-t border-slate-200/60">
-              <span class="font-semibold text-slate-600">${r.statusKehadiran !== '-' ? r.statusKehadiran : r.sesi}</span>
-              ${r.program && r.program !== '-' ? `<span class="text-[10px] font-bold bg-slate-200/70 text-slate-700 px-2 py-0.5 rounded">${r.program}</span>` : ''}
-            </div>
-          </div>
-        `).join('')}
+        ` : filtered.map(r => renderCombinedAttendanceCardHtml(r)).join('')}
       </div>
     </div>
   `;
@@ -256,11 +293,11 @@ function renderHome(container) {
     <div class="rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-900 p-5 text-white shadow-lg relative overflow-hidden">
       <div class="relative z-10">
         <span class="text-[10px] font-extrabold uppercase tracking-widest bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 px-2.5 py-1 rounded-full">
-          SAMBUNGAN LIVE • eHADIR & eASRAMA
+          SAMBUNGAN LIVE • eHADIR & SURAU MAGHRIB
         </span>
         <h2 class="text-xl font-extrabold mt-2.5 leading-snug">Sistem Pemantauan Kehadiran & Balik Kampung</h2>
         <p class="text-xs text-slate-300 mt-1 leading-relaxed">
-          Penghantaran kehadiran wajib setiap hari pada jam <strong>7:00–8:00 Pagi</strong> & <strong>7:00–8:00 Malam</strong> melalui AppSheet ID DELIMa.
+          Penghantaran kehadiran wajib setiap hari bagi sesi <strong>Pagi (eHADIR)</strong> & <strong>Malam (Surau Maghrib)</strong> melalui AppSheet ID DELIMa.
         </p>
         <div class="flex gap-2 mt-4">
           <button onclick="switchTab('pelajar')" class="bg-white text-slate-900 text-xs font-extrabold px-4 py-2.5 rounded-xl shadow active:scale-95 transition">
@@ -309,7 +346,7 @@ function renderHome(container) {
             </div>
             <div>
               <p class="text-xs font-extrabold text-slate-900">Penjaga / Ibu Bapa</p>
-              <p class="text-[11px] text-slate-500">Imbas QR anak, tapis tarikh kehadiran & mohon pulang</p>
+              <p class="text-[11px] text-slate-500">Imbas QR anak, pantau pagi & malam serta mohon pulang</p>
             </div>
           </div>
           <span class="text-xs font-bold bg-slate-100 text-emerald-600 px-3 py-1.5 rounded-full">Imbas</span>
@@ -401,17 +438,17 @@ function renderPelajar(container) {
       <div class="p-3 rounded-2xl ${missed ? 'bg-rose-50 border border-rose-200' : 'bg-emerald-50 border border-emerald-200'} flex items-center justify-between">
         <div>
           <p class="text-[11px] font-extrabold ${missed ? 'text-rose-800' : 'text-emerald-800'}">
-            ${missed ? 'Amaran: Rekod Kehadiran Tidak Lengkap' : 'Status Kehadiran: Layak Balik Kampung'}
+            ${missed ? 'Amaran: Rekod Kehadiran Tidak Lengkap' : 'Status Kehadiran: Layak Balik Kampung (ADA)'}
           </p>
           <p class="text-[10px] ${missed ? 'text-rose-600' : 'text-emerald-600'} mt-0.5">
-            ${missed ? 'Penjaga tidak dapat memohon balik kampung selagi ada rekod gagal hantar.' : 'Penjaga boleh mengimbas QR di bawah untuk memohon balik kampung.'}
+            ${missed ? 'Penjaga tidak dapat memohon balik kampung selagi ada sesi pagi atau malam tidak hadir.' : 'Kehadiran pagi & malam penuh. Penjaga boleh mengimbas QR untuk memohon balik kampung.'}
           </p>
         </div>
         <span class="text-lg font-extrabold ${missed ? 'text-rose-700' : 'text-emerald-700'}">${rate}%</span>
       </div>
 
       <button onclick="switchTab('analitik')" class="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 transition">
-        <i data-lucide="bar-chart-3" class="w-4 h-4"></i> Lihat Rekod Kehadiran Penuh di Tab Analitik
+        <i data-lucide="bar-chart-3" class="w-4 h-4"></i> Lihat Kehadiran Pagi & Malam di Tab Analitik
       </button>
     </div>
 
@@ -525,7 +562,7 @@ async function handleStudentLogin() {
 
 async function refreshStudentData() {
   if (!state.studentData) return;
-  showToast("Mengemas kini data dari eHADIR...");
+  showToast("Mengemas kini data dari eHADIR & Surau Maghrib...");
   const res = await callApi({ action: 'guardianAccess', email: state.studentData.profile.email });
   if (res.status === 'success') {
     state.studentData = {
@@ -621,7 +658,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA (IMBAS QR + sKEHADIRAN + PENAPIS TARIKH)
+// 6. PORTAL PENJAGA (IMBAS QR + KEHADIRAN PAGI & MALAM + PENAPIS TARIKH)
 // ==========================================
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
@@ -684,14 +721,14 @@ function renderPenjaga(container) {
             <h4 class="text-xs font-extrabold">Permohonan Balik Kampung Disekat</h4>
           </div>
           <p class="text-[11px] text-rose-600 leading-relaxed">
-            Anak anda didapati <strong>gagal menghantar rekod kehadiran harian</strong> pada sesi wajib (7–8 Pagi / 7–8 Malam). Mengikut peraturan asrama, butang permohonan balik kampung tidak dipaparkan.
+            Anak anda didapati mempunyai rekod <strong>TIDAK HADIR</strong> pada sesi Pagi (eHADIR) atau Malam (Surau Maghrib). Mengikut peraturan asrama, butang permohonan balik kampung tidak dipaparkan.
           </p>
         </div>
       ` : `
         <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2.5">
           <div class="flex items-center justify-between">
             <span class="text-xs font-extrabold text-emerald-800 flex items-center gap-1.5">
-              <i data-lucide="check-circle-2" class="w-4 h-4"></i> Rekod Kehadiran Penuh
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i> Rekod Kehadiran Pagi & Malam: ADA
             </span>
             <span class="text-xs font-extrabold text-emerald-700">${rate}%</span>
           </div>
@@ -703,7 +740,7 @@ function renderPenjaga(container) {
       `}
     </div>
 
-    <!-- Pemantauan Kehadiran Harian Anak (sKEHADIRAN) dengan Penapis Tarikh -->
+    <!-- Pemantauan Kehadiran Pagi & Malam Anak dengan Penapis Tarikh -->
     ${renderGuardianAttendanceSectionHtml(rawAttendance, state.guardianDateFilter)}
 
     <!-- Rekod Permohonan Balik Kampung Anak -->
@@ -868,7 +905,7 @@ async function submitLeaveRequest() {
 }
 
 // ==========================================
-// 7. TAB ANALITIK (SEMUA TARIKH + PENAPIS TARIKH MULA & TARIKH AKHIR)
+// 7. TAB ANALITIK (KEHADIRAN PAGI & MALAM + STATUS "ADA" / "TIDAK HADIR" + PENAPIS)
 // ==========================================
 function renderAnalitik(container) {
   const activeRecord = state.studentData || state.guardianChildData;
@@ -880,7 +917,7 @@ function renderAnalitik(container) {
         </div>
         <h3 class="text-sm font-extrabold text-slate-900">Analitik Kehadiran Terkawal</h3>
         <p class="text-xs text-slate-500 leading-relaxed">
-          Demi keselamatan privasi pelajar, analitik kehadiran harian hanya dipaparkan selepas pelajar log masuk atau penjaga mengimbas Kod QR anak mereka.
+          Demi keselamatan privasi pelajar, analitik kehadiran pagi & malam hanya dipaparkan selepas pelajar log masuk atau penjaga mengimbas Kod QR anak mereka.
         </p>
         <div class="flex gap-2 justify-center pt-1">
           <button onclick="switchTab('pelajar')" class="bg-blue-600 text-white text-xs font-bold px-4 py-2 rounded-xl">Log Masuk Pelajar</button>
@@ -900,7 +937,6 @@ function renderAnalitik(container) {
   const end = state.analitikEndDate;
   const isFiltered = Boolean(start || end);
 
-  // Tapis rekod mengikut Tarikh Mula & Tarikh Akhir (format YYYY-MM-DD boleh dibanding terus)
   const filteredRecords = records.filter(r => {
     const d = r.isoDate || "";
     if (!d) return false;
@@ -930,8 +966,8 @@ function renderAnalitik(container) {
     <div class="ios-card p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <h3 class="text-sm font-extrabold text-slate-900">Rekod Kehadiran (sKEHADIRAN)</h3>
-          <p class="text-[10px] text-slate-400">Susunan tarikh terkini di atas • Dipaparkan: ${filteredRecords.length} daripada ${records.length} rekod</p>
+          <h3 class="text-sm font-extrabold text-slate-900">Kehadiran Pagi & Malam</h3>
+          <p class="text-[10px] text-slate-400">Terkini di atas • Paparan: ${filteredRecords.length} daripada ${records.length} hari</p>
         </div>
         <button onclick="resetAnalitikDateFilter()" class="text-[11px] font-extrabold px-3 py-1.5 rounded-xl transition shrink-0 ${
           !isFiltered ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-900 text-white hover:bg-slate-800'
@@ -973,31 +1009,14 @@ function renderAnalitik(container) {
         </div>
       </div>
 
-      <!-- Senarai Rekod Kehadiran Penuh -->
+      <!-- Senarai Rekod Kehadiran Pagi + Malam -->
       <div class="space-y-2.5">
         ${filteredRecords.length === 0 ? `
           <div class="text-center py-6 space-y-1">
             <p class="text-xs font-bold text-slate-500">Tiada rekod kehadiran dijumpai dalam tempoh tarikh yang dipilih.</p>
             <p class="text-[10px] text-slate-400">Tekan butang <strong>Semua Tarikh</strong> di atas untuk melihat keseluruhan rekod.</p>
           </div>
-        ` : filteredRecords.map(r => `
-          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5">
-                <span class="text-xs font-extrabold text-slate-900">${r.displayDate}</span>
-                <span class="text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">${r.time}</span>
-              </div>
-              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                ${r.status}
-              </span>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] pt-1 border-t border-slate-200/60">
-              <span class="font-semibold text-slate-600">${r.statusKehadiran !== '-' ? r.statusKehadiran : r.sesi}</span>
-              ${r.program && r.program !== '-' ? `<span class="text-[10px] font-bold bg-slate-200/70 text-slate-700 px-2 py-0.5 rounded">${r.program}</span>` : ''}
-            </div>
-          </div>
-        `).join('')}
+        ` : filteredRecords.map(r => renderCombinedAttendanceCardHtml(r)).join('')}
       </div>
     </div>
   `;
