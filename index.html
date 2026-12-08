@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#0F172A" />
+  <meta name="theme-color" content="#1D4ED8" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>SISTEM KEHADIRAN KOLEJ KEDIAMAN KOLEJ VOKASIONAL KERIAN</title>
@@ -14,30 +14,32 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
 </head>
-<body class="bg-slate-200 flex justify-center min-h-screen">
-  <!-- Bekas Utama Aplikasi Mudah Alih -->
-  <div id="app-shell" class="w-full max-w-md bg-[#F2F2F7] min-h-screen flex flex-col relative shadow-2xl overflow-x-hidden">
+<body class="bg-blue-50 flex justify-center min-h-screen">
+  <!-- Bekas Utama Aplikasi Mudah Alih (Tema Biru & Putih) -->
+  <div id="app-shell" class="w-full max-w-md bg-[#F4F8FF] min-h-screen flex flex-col relative shadow-2xl overflow-x-hidden">
     
-    <!-- Header Atas dengan Logo Kolej & Tajuk Sistem (Boleh Diubah Admin) -->
-    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 pt-3.5 pb-3">
-      <div class="flex items-center justify-between gap-2.5">
-        <div class="flex items-center gap-3 min-w-0">
-          <!-- Ruang Logo Rasmi (Boleh Dimuat Naik Admin) -->
-          <div id="system-logo-box" class="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-800 flex items-center justify-center text-white shadow-md shrink-0 overflow-hidden border border-slate-200">
-            <i data-lucide="school" class="w-5 h-5"></i>
-          </div>
-          <div class="min-w-0">
-            <h1 id="system-main-title" class="text-[11px] font-extrabold text-slate-900 leading-snug tracking-tight uppercase">
-              SISTEM KEHADIRAN KOLEJ KEDIAMAN KOLEJ VOKASIONAL KERIAN
-            </h1>
-            <span id="header-role-badge" class="inline-block text-[9px] font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full mt-0.5">
-              Laman Utama
-            </span>
-          </div>
+    <!-- Header Atas: Logo & Tajuk di Tengah (Center) + Butang PASANG di Bawah Logo -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-blue-100 px-4 pt-4 pb-3.5 shadow-xs">
+      <div class="flex flex-col items-center text-center space-y-2">
+        <!-- Ruang Logo Rasmi di Tengah -->
+        <div id="system-logo-box" class="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-800 flex items-center justify-center text-white shadow-md shrink-0 overflow-hidden border border-blue-200">
+          <i data-lucide="school" class="w-7 h-7"></i>
         </div>
-        <button id="btn-install-app" onclick="triggerInstall()" class="bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold px-2.5 py-1.5 rounded-full shadow-sm flex items-center gap-1 active:scale-95 transition shrink-0">
-          <i data-lucide="download" class="w-3 h-3"></i>
-          <span>PASANG</span>
+
+        <!-- Tajuk Sistem Dibesarkan & Sama Saiz dengan Tajuk Lain -->
+        <h1 id="system-main-title" class="text-base font-extrabold text-blue-950 leading-snug tracking-tight uppercase px-2">
+          SISTEM KEHADIRAN KOLEJ KEDIAMAN KOLEJ VOKASIONAL KERIAN
+        </h1>
+
+        <!-- Lencana Peranan Semasa -->
+        <span id="header-role-badge" class="inline-block text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200/80 px-3 py-0.5 rounded-full">
+          Laman Utama
+        </span>
+
+        <!-- Butang PASANG di Bawah Logo (Automatik Hilang Jika Sudah Dipasang di Phone) -->
+        <button id="btn-install-app" onclick="triggerInstall()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold px-4 py-1.5 rounded-full shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span>PASANG APLIKASI</span>
         </button>
       </div>
     </header>
@@ -48,40 +50,40 @@
     </main>
 
     <!-- Toast Pemberitahuan -->
-    <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-xl max-w-[90%] text-center">
+    <div id="toast" class="fixed top-24 left-1/2 -translate-x-1/2 z-50 hidden bg-blue-950 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-xl max-w-[90%] text-center">
       <span id="toast-msg"></span>
     </div>
 
     <!-- Modal Umum -->
-    <div id="modal-overlay" class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-40 hidden items-center justify-center p-4">
-      <div id="modal-box" class="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-4 max-h-[88vh] overflow-y-auto">
+    <div id="modal-overlay" class="fixed inset-0 bg-blue-950/60 backdrop-blur-xs z-40 hidden items-center justify-center p-4">
+      <div id="modal-box" class="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-4 max-h-[88vh] overflow-y-auto border border-blue-100">
       </div>
     </div>
 
-    <!-- Bar Navigasi Bawah -->
-    <nav class="fixed bottom-0 w-full max-w-md bg-white/95 backdrop-blur-md border-t border-slate-200/80 px-2 pt-2 pb-4 z-30">
+    <!-- Bar Navigasi Bawah: Tema Biru & Putih (Button Kiri & Kanan Putih, Button HOME Menyerlah Biru) -->
+    <nav class="fixed bottom-0 w-full max-w-md bg-blue-700 border-t border-blue-600 px-2 pt-2 pb-4 z-30 shadow-[0_-6px_20px_rgba(29,78,216,0.22)]">
       <div class="grid grid-cols-5 items-end text-center">
-        <button onclick="switchTab('pelajar')" id="nav-pelajar" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+        <button onclick="switchTab('pelajar')" id="nav-pelajar" class="nav-btn flex flex-col items-center gap-1 text-white/80 hover:text-white transition">
           <i data-lucide="graduation-cap" class="w-5 h-5"></i>
-          <span class="text-[10px] font-semibold">Pelajar</span>
+          <span class="text-[10px] font-bold">Pelajar</span>
         </button>
-        <button onclick="switchTab('penjaga')" id="nav-penjaga" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+        <button onclick="switchTab('penjaga')" id="nav-penjaga" class="nav-btn flex flex-col items-center gap-1 text-white/80 hover:text-white transition">
           <i data-lucide="users" class="w-5 h-5"></i>
-          <span class="text-[10px] font-semibold">Penjaga</span>
+          <span class="text-[10px] font-bold">Penjaga</span>
         </button>
-        <button onclick="switchTab('home')" id="nav-home" class="nav-btn flex flex-col items-center -mt-6">
-          <div class="w-13 h-13 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-600/30 border-4 border-white">
-            <i data-lucide="home" class="w-5 h-5"></i>
+        <button onclick="switchTab('home')" id="nav-home" class="nav-btn flex flex-col items-center -mt-8">
+          <div id="nav-home-circle" class="w-15 h-15 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-xl shadow-blue-950/40 border-4 border-white ring-4 ring-blue-500/40 active:scale-95 transition">
+            <i data-lucide="home" class="w-6 h-6"></i>
           </div>
-          <span class="text-[10px] font-bold text-blue-600 mt-1">HOME</span>
+          <span class="text-[10px] font-extrabold text-white tracking-wide mt-1">HOME</span>
         </button>
-        <button onclick="switchTab('analitik')" id="nav-analitik" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+        <button onclick="switchTab('analitik')" id="nav-analitik" class="nav-btn flex flex-col items-center gap-1 text-white/80 hover:text-white transition">
           <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
-          <span class="text-[10px] font-semibold">Analitik</span>
+          <span class="text-[10px] font-bold">Analitik</span>
         </button>
-        <button onclick="switchTab('admin')" id="nav-admin" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+        <button onclick="switchTab('admin')" id="nav-admin" class="nav-btn flex flex-col items-center gap-1 text-white/80 hover:text-white transition">
           <i data-lucide="lock" class="w-5 h-5"></i>
-          <span class="text-[10px] font-semibold">Admin</span>
+          <span class="text-[10px] font-bold">Admin</span>
         </button>
       </div>
     </nav>
