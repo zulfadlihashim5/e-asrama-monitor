@@ -132,15 +132,33 @@ function formatProfileValue(val) {
   return `<span class="text-xs font-bold text-slate-800">${val}</span>`;
 }
 
+// Dapatkan Nama Hari dalam Bahasa Melayu (ISNIN - AHAD)
+function getMalayDayName(isoDate, displayDate) {
+  const hariList = ["AHAD", "ISNIN", "SELASA", "RABU", "KHAMIS", "JUMAAT", "SABTU"];
+  if (isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    if (!isNaN(dt.getTime())) return hariList[dt.getDay()];
+  }
+  if (displayDate && /^\d{2}\/\d{2}\/\d{4}$/.test(displayDate)) {
+    const [d, m, y] = displayDate.split('/').map(Number);
+    const dt = new Date(y, m - 1, d);
+    if (!isNaN(dt.getTime())) return hariList[dt.getDay()];
+  }
+  return "";
+}
+
 // Kad Bersepadu Kehadiran Pagi (sKEHADIRAN) & Kehadiran Malam (SURAU MAGHRIB)
 function renderCombinedAttendanceCardHtml(r) {
   const isAda = r.overallStatus === 'ADA' || (r.pagiHadir && r.malamHadir);
+  const hariName = getMalayDayName(r.isoDate, r.displayDate);
+  const tarikhDenganHari = hariName ? `${r.displayDate} (${hariName})` : r.displayDate;
 
   return `
     <div class="p-3.5 rounded-2xl bg-slate-50 border ${isAda ? 'border-emerald-200/80' : 'border-slate-200/80'} space-y-2.5">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <span class="text-xs font-extrabold text-slate-900">${r.displayDate}</span>
+          <span class="text-xs font-extrabold text-slate-900">${tarikhDenganHari}</span>
         </div>
         <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
           isAda ? 'bg-emerald-600 text-white shadow-xs' : 'bg-rose-100 text-rose-700'
