@@ -89,4 +89,31 @@
             </div>
 
             <!-- Butang 4: Analitik -->
-            <button onclick="switchTab('analitik')" id="nav-analitik" class="nav-btn flex flex-col
+            <button onclick="switchTab('analitik')" id="nav-analitik" class="nav-btn flex flex-col items-center justify-center py-2 px-1 rounded-2xl text-white/85 hover:text-white transition-all duration-200">
+              <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+              <span class="text-[10px] font-bold mt-1 tracking-tight">Analitik</span>
+              <span class="nav-dot w-1.5 h-1.5 rounded-full bg-amber-300 mt-1 opacity-0 transition-opacity"></span>
+            </button>
+
+            <!-- Butang 5: Admin -->
+            <button onclick="switchTab('admin')" id="nav-admin" class="nav-btn flex flex-col items-center justify-center py-2 px-1 rounded-2xl text-white/85 hover:text-white transition-all duration-200">
+              <i data-lucide="lock" class="w-5 h-5"></i>
+              <span class="text-[10px] font-bold mt-1 tracking-tight">Admin</span>
+              <span class="nav-dot w-1.5 h-1.5 rounded-full bg-amber-300 mt-1 opacity-0 transition-opacity"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Butang HOME Terapung di Dalam Lengkungan Ergonomik (Concept 2) -->
+        <button onclick="switchTab('home')" id="nav-home" aria-label="Home" class="absolute -top-7 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center group focus:outline-none">
+          <div id="nav-home-circle" class="w-15 h-15 rounded-full bg-gradient-to-b from-sky-400 via-blue-600 to-indigo-800 text-white flex items-center justify-center shadow-[0_8px_22px_rgba(37,99,235,0.55)] border-[3.5px] border-white ring-4 ring-blue-400/35 group-active:scale-95 transition-all duration-200">
+            <i data-lucide="home" class="w-6 h-6 drop-shadow-xs"></i>
+          </div>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
