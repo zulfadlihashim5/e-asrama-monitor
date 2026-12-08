@@ -60,30 +60,35 @@
       </div>
     </div>
 
-    <!-- Bar Navigasi Bawah: Reka Bentuk Asal (Putih Bersih dengan Butang Bulat Biru HOME di Tengah) -->
-    <nav class="fixed bottom-0 w-full max-w-md bg-white/95 backdrop-blur-md border-t border-slate-200/80 px-2 pt-2 pb-4 z-30">
+    <!-- Bar Navigasi Bawah: Menu Dinaik Taraf + Button HOME Bulat Biru & Ikon Putih -->
+    <nav class="fixed bottom-0 w-full max-w-md bg-white/95 backdrop-blur-lg border-t border-blue-100/90 px-2 pt-2 pb-3.5 z-30 shadow-[0_-6px_24px_rgba(30,64,175,0.08)]">
       <div class="grid grid-cols-5 items-end text-center">
-        <button onclick="switchTab('pelajar')" id="nav-pelajar" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+        <button onclick="switchTab('pelajar')" id="nav-pelajar" class="nav-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-slate-400 transition-all duration-200">
           <i data-lucide="graduation-cap" class="w-5 h-5"></i>
-          <span class="text-[10px] font-semibold">Pelajar</span>
+          <span class="text-[10px] font-bold mt-1">Pelajar</span>
         </button>
-        <button onclick="switchTab('penjaga')" id="nav-penjaga" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+
+        <button onclick="switchTab('penjaga')" id="nav-penjaga" class="nav-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-slate-400 transition-all duration-200">
           <i data-lucide="users" class="w-5 h-5"></i>
-          <span class="text-[10px] font-semibold">Penjaga</span>
+          <span class="text-[10px] font-bold mt-1">Penjaga</span>
         </button>
-        <button onclick="switchTab('home')" id="nav-home" class="nav-btn flex flex-col items-center -mt-6">
-          <div class="w-13 h-13 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-600/30 border-4 border-white">
-            <i data-lucide="home" class="w-5 h-5"></i>
+
+        <!-- Butang HOME Bulat Biru + Ikon Putih -->
+        <button onclick="switchTab('home')" id="nav-home" class="nav-btn flex flex-col items-center -mt-7 group focus:outline-none">
+          <div id="nav-home-circle" class="w-14 h-14 rounded-full bg-gradient-to-b from-blue-500 to-blue-700 text-white flex items-center justify-center shadow-[0_8px_20px_rgba(29,78,216,0.42)] border-4 border-white ring-2 ring-blue-100 group-active:scale-95 transition-all duration-200">
+            <i data-lucide="home" class="w-6 h-6 text-white"></i>
           </div>
-          <span class="text-[10px] font-bold text-blue-600 mt-1">HOME</span>
+          <span id="nav-home-label" class="text-[10px] font-extrabold text-blue-700 tracking-wide mt-1">HOME</span>
         </button>
-        <button onclick="switchTab('analitik')" id="nav-analitik" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+
+        <button onclick="switchTab('analitik')" id="nav-analitik" class="nav-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-slate-400 transition-all duration-200">
           <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
-          <span class="text-[10px] font-semibold">Analitik</span>
+          <span class="text-[10px] font-bold mt-1">Analitik</span>
         </button>
-        <button onclick="switchTab('admin')" id="nav-admin" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+
+        <button onclick="switchTab('admin')" id="nav-admin" class="nav-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-slate-400 transition-all duration-200">
           <i data-lucide="lock" class="w-5 h-5"></i>
-          <span class="text-[10px] font-semibold">Admin</span>
+          <span class="text-[10px] font-bold mt-1">Admin</span>
         </button>
       </div>
     </nav>
