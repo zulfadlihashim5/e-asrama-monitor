@@ -1,4 +1,4 @@
-const CACHE_NAME = 'easrama-v7';
+const CACHE_NAME = 'easrama-v8';
 const ASSETS = [
   './',
   './index.html',
