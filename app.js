@@ -461,4 +461,997 @@ function renderHome(container) {
               <i data-lucide="qr-code" class="w-5 h-5"></i>
             </div>
             <div>
-              <p class="text-xs font-extrabold text-blue-950">
+              <p class="text-xs font-extrabold text-blue-950">Penjaga / Ibu Bapa</p>
+              <p class="text-[11px] text-slate-500">Imbas QR anak, pantau pagi & malam serta mohon pulang</p>
+            </div>
+          </div>
+          <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Imbas</span>
+        </div>
+
+        <div onclick="switchTab('admin')" class="py-3 flex items-center justify-between cursor-pointer active:bg-blue-50/60 rounded-xl px-1">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center">
+              <i data-lucide="shield" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <p class="text-xs font-extrabold text-blue-950">Warden & Pentadbir</p>
+              <p class="text-[11px] text-slate-500">Semak permohonan & ubah logo/tajuk sistem</p>
+            </div>
+          </div>
+          <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Admin</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function copyText(txt) {
+  navigator.clipboard?.writeText(txt);
+  showToast(`Disalin: ${txt}`);
+}
+
+// ==========================================
+// 5. PORTAL PELAJAR (TANPA REKOD KEHADIRAN - KEHADIRAN DI TAB ANALITIK SAHAJA)
+// ==========================================
+function renderPelajar(container) {
+  if (!state.studentData) {
+    container.innerHTML = `
+      <div class="ios-card p-5 space-y-4 border border-blue-100">
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-2xl bg-blue-600 text-white flex items-center justify-center">
+            <i data-lucide="graduation-cap" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <h2 class="text-base font-extrabold text-blue-950">Log Masuk Pelajar</h2>
+            <p class="text-xs text-slate-500">Gunakan ID DELIMa berdaftar dalam eHADIR</p>
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="text-xs font-bold text-slate-700 block mb-1">ID DELIMa (E-mel)</label>
+            <input id="login-email" type="email" placeholder="contoh: m-8xxxxxxx@moe-dl.edu.my" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
+          </div>
+
+          <div>
+            <label class="text-xs font-bold text-slate-700 block mb-1">Kata Laluan</label>
+            <input id="login-pass" type="password" placeholder="Masukkan kata laluan (atau set baharu)" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
+            <p class="text-[10px] text-slate-400 mt-1">*Jika log masuk kali pertama, kata laluan ini akan disimpan terus dalam sPASSWORD.</p>
+          </div>
+
+          <button id="btn-student-login" onclick="handleStudentLogin()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md active:scale-98 transition">
+            Log Masuk / Set Kata Laluan
+          </button>
+
+          <div class="pt-1 text-center">
+            <button onclick="openForgotPasswordModal()" class="text-xs font-bold text-blue-600 hover:underline">
+              Lupa kata laluan? Hantar kod OTP ke e-mel DELIMa
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const { profile, attendance, leaves } = state.studentData;
+  const missed = hasMissedAttendance(attendance);
+  const rate = getAttendanceRate(attendance);
+
+  container.innerHTML = `
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">
+            KELAS: ${profile.kelas} • DORM: ${profile.dorm}
+          </span>
+          <h2 class="text-base font-extrabold text-blue-950 mt-1.5">${profile.nama}</h2>
+          <p class="text-xs text-slate-500">${profile.email}</p>
+        </div>
+        <button onclick="logoutStudent()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl shrink-0">Keluar</button>
+      </div>
+
+      <div class="p-3 rounded-2xl ${missed ? 'bg-rose-50 border border-rose-200' : 'bg-blue-50 border border-blue-200'} flex items-center justify-between">
+        <div>
+          <p class="text-[11px] font-extrabold ${missed ? 'text-rose-800' : 'text-blue-900'}">
+            ${missed ? 'Amaran: Rekod Kehadiran Tidak Lengkap' : 'Status Kehadiran: Layak Balik Kampung (ADA)'}
+          </p>
+          <p class="text-[10px] ${missed ? 'text-rose-600' : 'text-blue-700'} mt-0.5">
+            ${missed ? 'Penjaga tidak dapat memohon balik kampung selagi ada sesi pagi atau malam tidak hadir.' : 'Kehadiran pagi & malam penuh. Penjaga boleh mengimbas QR untuk memohon balik kampung.'}
+          </p>
+        </div>
+        <span class="text-lg font-extrabold ${missed ? 'text-rose-700' : 'text-blue-700'}">${rate}%</span>
+      </div>
+
+      <button onclick="switchTab('analitik')" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-xs transition">
+        <i data-lucide="bar-chart-3" class="w-4 h-4"></i> Lihat Kehadiran Pagi & Malam di Tab Analitik
+      </button>
+    </div>
+
+    <!-- Profil Pelajar dari sPENDAFTARAN -->
+    <div class="ios-card p-4 space-y-2.5 border border-blue-100">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold text-blue-950">Profil Pelajar (sPENDAFTARAN)</h3>
+          <p class="text-[10px] text-slate-400">Ruangan kosong ditandakan sebagai maklumat tidak lengkap</p>
+        </div>
+        <button onclick="refreshStudentData()" class="text-xs font-bold text-blue-600 flex items-center gap-1">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Segar Semula
+        </button>
+      </div>
+      <div class="divide-y divide-slate-100 text-xs">
+        ${(profile.fields && profile.fields.length > 0) ? profile.fields.map(f => `
+          <div class="py-2.5 flex justify-between items-start gap-3">
+            <span class="text-slate-500 shrink-0 max-w-[45%]">${f.label}</span>
+            <div class="text-right break-words">${formatProfileValue(f.value)}</div>
+          </div>
+        `).join('') : `
+          <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Nama</span>${formatProfileValue(profile.nama)}</div>
+          <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Kelas</span>${formatProfileValue(profile.kelas)}</div>
+          <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Dorm</span>${formatProfileValue(profile.dorm)}</div>
+        `}
+      </div>
+    </div>
+
+    <!-- Kod QR untuk Dikongsi Kepada Penjaga -->
+    <div class="ios-card p-4 text-center space-y-3 border border-blue-100">
+      <div>
+        <h3 class="text-base font-extrabold text-blue-950">Kod QR Akaun Pelajar</h3>
+        <p class="text-[11px] text-slate-500">Kongsikan kod QR ini kepada penjaga anda untuk memautkan pemantauan anak.</p>
+      </div>
+      <div id="student-qrcode" class="flex justify-center p-3 bg-white rounded-2xl border border-blue-200 w-fit mx-auto"></div>
+      <button onclick="copyText('${profile.email}')" class="text-xs font-bold text-blue-700 bg-blue-50 px-4 py-2 rounded-xl inline-flex items-center gap-1.5">
+        <i data-lucide="share-2" class="w-3.5 h-3.5"></i> Salin ID DELIMa
+      </button>
+    </div>
+
+    <!-- Status Permohonan Balik Kampung -->
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <h3 class="text-base font-extrabold text-blue-950">Status Permohonan Balik Kampung</h3>
+      ${(!leaves || leaves.length === 0) ? `
+        <p class="text-xs text-slate-400 text-center py-3">Tiada permohonan balik kampung dibuat oleh penjaga setakat ini.</p>
+      ` : leaves.map(l => `
+        <div class="p-3 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold text-slate-400">Permohonan #${l.bil || '-'}</span>
+            <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
+              l.status === 'DILULUSKAN' ? 'bg-blue-600 text-white' :
+              l.status === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
+            }">${l.status}</span>
+          </div>
+          <p class="text-xs font-bold text-slate-800">Tarikh Keluar: ${l.tarikhMohon}</p>
+          <p class="text-xs font-bold text-slate-800">Tarikh Pulang: ${l.tarikhPulang}</p>
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  setTimeout(() => {
+    const qrBox = document.getElementById('student-qrcode');
+    if (qrBox) {
+      qrBox.innerHTML = "";
+      new QRCode(qrBox, {
+        text: JSON.stringify({ app: "e-Asrama", email: profile.email }),
+        width: 150,
+        height: 150,
+        colorDark: "#1E3A8A",
+        colorLight: "#FFFFFF"
+      });
+    }
+  }, 50);
+}
+
+async function handleStudentLogin() {
+  const email = document.getElementById('login-email').value.trim().toLowerCase();
+  const password = document.getElementById('login-pass').value.trim();
+
+  if (!email || !password) {
+    showToast("Sila masukkan ID DELIMa dan kata laluan.");
+    return;
+  }
+
+  const btn = document.getElementById('btn-student-login');
+  btn.disabled = true;
+  btn.textContent = "Menyemak Pangkalan Data...";
+
+  const res = await callApi({ action: 'studentLogin', email, password });
+
+  btn.disabled = false;
+  btn.textContent = "Log Masuk / Set Kata Laluan";
+
+  if (res.status === 'success') {
+    state.studentData = {
+      profile: res.profile,
+      attendance: res.attendance,
+      rawAttendance: res.rawAttendance || [],
+      leaves: res.leaves
+    };
+    state.analitikStartDate = '';
+    state.analitikEndDate = '';
+    sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
+    showToast("Log masuk berjaya!");
+    renderCurrentTab();
+  } else {
+    showToast(res.message || "Gagal log masuk.");
+  }
+}
+
+async function refreshStudentData() {
+  if (!state.studentData) return;
+  showToast("Mengemas kini data dari eHADIR & Surau Maghrib...");
+  const res = await callApi({ action: 'guardianAccess', email: state.studentData.profile.email });
+  if (res.status === 'success') {
+    state.studentData = {
+      profile: res.profile,
+      attendance: res.attendance,
+      rawAttendance: res.rawAttendance || [],
+      leaves: res.leaves
+    };
+    sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
+    renderCurrentTab();
+    showToast("Data berjaya dikemas kini.");
+  }
+}
+
+function logoutStudent() {
+  state.studentData = null;
+  state.analitikStartDate = '';
+  state.analitikEndDate = '';
+  sessionStorage.removeItem('easrama_student_data');
+  renderCurrentTab();
+}
+
+function openForgotPasswordModal() {
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-blue-950">Set Semula Kata Laluan</h3>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <p class="text-xs text-slate-600">Masukkan e-mel ID DELIMa anda. Kod pengesahan (OTP) 6-digit akan dihantar terus ke peti masuk e-mel DELIMa anda.</p>
+      <input id="reset-email" type="email" placeholder="m-xxxxxxx@moe-dl.edu.my" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs" />
+      <button id="btn-send-otp" onclick="sendResetEmail()" class="w-full py-2.5 bg-blue-600 text-white font-bold text-xs rounded-xl">Hantar Kod OTP ke E-mel DELIMa</button>
+    </div>
+  `);
+}
+
+async function sendResetEmail() {
+  const email = document.getElementById('reset-email').value.trim().toLowerCase();
+  if (!email) {
+    showToast("Sila masukkan e-mel ID DELIMa.");
+    return;
+  }
+  const btn = document.getElementById('btn-send-otp');
+  btn.disabled = true;
+  btn.textContent = "Menghantar e-mel...";
+
+  const res = await callApi({ action: 'sendResetOtp', email });
+  if (res.status !== 'success') {
+    btn.disabled = false;
+    btn.textContent = "Hantar Kod OTP ke E-mel DELIMa";
+    showToast(res.message || "Gagal menghantar e-mel.");
+    return;
+  }
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
+        <strong>E-mel Dihantar!</strong> Sila semak peti masuk <strong>${email}</strong> untuk mendapatkan kod OTP 6-digit.
+      </div>
+      <div>
+        <label class="text-xs font-bold text-slate-700 block mb-1">Kod OTP (Dari E-mel)</label>
+        <input id="reset-otp" type="text" placeholder="Masukkan 6 digit kod OTP" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs" />
+      </div>
+      <div>
+        <label class="text-xs font-bold text-slate-700 block mb-1">Kata Laluan Baharu</label>
+        <input id="reset-new-pass" type="password" placeholder="Masukkan kata laluan baharu" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs" />
+      </div>
+      <button id="btn-confirm-reset" onclick="confirmResetPassword('${email}')" class="w-full py-2.5 bg-blue-700 text-white font-bold text-xs rounded-xl">Simpan Kata Laluan Baharu</button>
+    </div>
+  `);
+}
+
+async function confirmResetPassword(email) {
+  const otp = document.getElementById('reset-otp').value.trim();
+  const newPassword = document.getElementById('reset-new-pass').value.trim();
+  if (!otp || !newPassword) {
+    showToast("Sila lengkapkan kod OTP dan kata laluan baharu.");
+    return;
+  }
+  const btn = document.getElementById('btn-confirm-reset');
+  btn.disabled = true;
+  btn.textContent = "Menyimpan...";
+
+  const res = await callApi({ action: 'resetPassword', email, otp, newPassword });
+  if (res.status === 'success') {
+    closeModal();
+    showToast("Kata laluan baharu berjaya disimpan! Sila log masuk.");
+  } else {
+    btn.disabled = false;
+    btn.textContent = "Simpan Kata Laluan Baharu";
+    showToast(res.message || "Gagal menetapkan semula kata laluan.");
+  }
+}
+
+// ==========================================
+// 6. PORTAL PENJAGA (IMBAS QR + KEHADIRAN PAGI & MALAM + PENAPIS TARIKH)
+// ==========================================
+function renderPenjaga(container) {
+  if (!state.guardianChildData) {
+    container.innerHTML = `
+      <div class="ios-card p-5 space-y-4 text-center border border-blue-100">
+        <div class="w-14 h-14 rounded-3xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto">
+          <i data-lucide="qr-code" class="w-7 h-7"></i>
+        </div>
+        <div>
+          <h2 class="text-base font-extrabold text-blue-950">Portal Pemantauan Penjaga</h2>
+          <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+            Imbas <strong>Kod QR</strong> daripada akaun pelajar untuk memautkan maklumat anak anda secara eksklusif. Penjaga hanya boleh melihat rekod anak sendiri sahaja.
+          </p>
+        </div>
+
+        <button onclick="startQrScanner()" class="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-2xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
+          <i data-lucide="camera" class="w-4 h-4"></i>
+          Imbas Kod QR Anak Sekarang
+        </button>
+
+        <div class="relative py-2">
+          <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-blue-100"></div></div>
+          <div class="relative flex justify-center"><span class="bg-white px-2 text-[10px] font-bold text-slate-400 uppercase">Atau masukkan ID DELIMa anak</span></div>
+        </div>
+
+        <div class="flex gap-2">
+          <input id="manual-qr-email" type="email" placeholder="ID DELIMa anak (m-xxxx@moe-dl.edu.my)" class="flex-1 px-3 py-2.5 rounded-xl border border-blue-200 text-xs" />
+          <button id="btn-link-manual" onclick="linkChildByEmail()" class="bg-blue-700 text-white text-xs font-bold px-4 rounded-xl">Paut</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const { profile, attendance, rawAttendance, leaves } = state.guardianChildData;
+  const missed = hasMissedAttendance(attendance);
+  const rate = getAttendanceRate(attendance);
+
+  container.innerHTML = `
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">ANAK DIPAUTKAN</span>
+          <h2 class="text-base font-extrabold text-blue-950 mt-1">${profile.nama}</h2>
+          <p class="text-xs text-slate-500">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">${profile.email}</p>
+        </div>
+        <div class="flex flex-col gap-1.5 items-end shrink-0">
+          <button onclick="unlinkGuardianChild()" class="text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-1.5 rounded-xl">Tukar Anak</button>
+          <button onclick="refreshGuardianData()" class="text-[11px] font-bold text-blue-600 flex items-center gap-1">
+            <i data-lucide="refresh-cw" class="w-3 h-3"></i> Kemas Kini
+          </button>
+        </div>
+      </div>
+
+      ${missed ? `
+        <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
+          <div class="flex items-center gap-2 text-rose-700">
+            <i data-lucide="alert-triangle" class="w-5 h-5 shrink-0"></i>
+            <h4 class="text-xs font-extrabold">Permohonan Balik Kampung Disekat</h4>
+          </div>
+          <p class="text-[11px] text-rose-600 leading-relaxed">
+            Anak anda didapati mempunyai rekod <strong>TIDAK HADIR</strong> pada sesi Pagi (eHADIR) atau Malam (Surau Maghrib). Mengikut peraturan asrama, butang permohonan balik kampung tidak dipaparkan.
+          </p>
+        </div>
+      ` : `
+        <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold text-blue-900 flex items-center gap-1.5">
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-blue-600"></i> Rekod Kehadiran Pagi & Malam: ADA
+            </span>
+            <span class="text-xs font-extrabold text-blue-700">${rate}%</span>
+          </div>
+          <button onclick="openLeaveRequestModal()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
+            <i data-lucide="file-plus-2" class="w-4 h-4"></i>
+            Mohon Kebenaran Balik Kampung
+          </button>
+        </div>
+      `}
+    </div>
+
+    <!-- Pemantauan Kehadiran Pagi & Malam Anak dengan Penapis Tarikh -->
+    ${renderGuardianAttendanceSectionHtml(rawAttendance, state.guardianDateFilter)}
+
+    <!-- Rekod Permohonan Balik Kampung Anak -->
+    <div class="ios-card p-4 space-y-2.5 border border-blue-100">
+      <h3 class="text-base font-extrabold text-blue-950">Rekod Permohonan Balik Kampung</h3>
+      ${(!leaves || leaves.length === 0) ? `
+        <p class="text-xs text-slate-400 text-center py-2">Tiada permohonan direkodkan.</p>
+      ` : leaves.map(l => `
+        <div class="p-3 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold text-slate-400">Permohonan #${l.bil || '-'}</span>
+            <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
+              l.status === 'DILULUSKAN' ? 'bg-blue-600 text-white' :
+              l.status === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
+            }">${l.status}</span>
+          </div>
+          <p class="text-xs font-bold text-slate-800">Tarikh Mohon / Keluar: ${l.tarikhMohon}</p>
+          <p class="text-xs font-bold text-slate-800">Tarikh Pulang: ${l.tarikhPulang}</p>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function startQrScanner() {
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-blue-950">Imbas Kod QR Pelajar</h3>
+        <button onclick="closeModal()" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="qr-reader" class="w-full rounded-2xl overflow-hidden bg-slate-900"></div>
+      <p class="text-[11px] text-slate-500 text-center">Halakan kamera ke Kod QR pada skrin telefon anak anda.</p>
+    </div>
+  `);
+
+  setTimeout(() => {
+    state.html5QrScanner = new Html5Qrcode("qr-reader");
+    state.html5QrScanner.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: 220 },
+      (decodedText) => {
+        try {
+          const parsed = JSON.parse(decodedText);
+          if (parsed.email) {
+            closeModal();
+            linkChildWithEmailValue(parsed.email);
+          }
+        } catch (e) {
+          if (decodedText.includes('@')) {
+            closeModal();
+            linkChildWithEmailValue(decodedText);
+          }
+        }
+      }
+    ).catch(() => {
+      showToast("Kamera tidak dapat diakses. Sila gunakan input ID DELIMa di bawah.");
+      closeModal();
+    });
+  }, 200);
+}
+
+function linkChildByEmail() {
+  const email = document.getElementById('manual-qr-email').value.trim().toLowerCase();
+  linkChildWithEmailValue(email);
+}
+
+async function linkChildWithEmailValue(email) {
+  if (!email) {
+    showToast("Sila masukkan ID DELIMa pelajar.");
+    return;
+  }
+  showToast("Menyemak maklumat pelajar & kehadiran...");
+  const res = await callApi({ action: 'guardianAccess', email });
+  if (res.status === 'success') {
+    state.guardianChildData = {
+      profile: res.profile,
+      attendance: res.attendance,
+      rawAttendance: res.rawAttendance || [],
+      leaves: res.leaves
+    };
+    state.guardianDateFilter = '';
+    localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
+    showToast(`Berjaya dipautkan dengan ${res.profile.nama}`);
+    renderCurrentTab();
+  } else {
+    showToast(res.message || "Maklumat pelajar tidak dijumpai.");
+  }
+}
+
+async function refreshGuardianData() {
+  if (!state.guardianChildData) return;
+  await linkChildWithEmailValue(state.guardianChildData.profile.email);
+}
+
+function unlinkGuardianChild() {
+  state.guardianChildData = null;
+  state.guardianDateFilter = '';
+  localStorage.removeItem('easrama_guardian_data');
+  renderCurrentTab();
+}
+
+function openLeaveRequestModal() {
+  const { profile } = state.guardianChildData;
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-blue-950">Borang Balik Kampung</h3>
+        <button onclick="closeModal()" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-100 text-xs space-y-0.5">
+        <p class="font-extrabold text-blue-950">${profile.nama}</p>
+        <p class="text-slate-600">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
+      </div>
+      <div class="space-y-2.5">
+        <div>
+          <label class="text-xs font-bold text-slate-700 block mb-1">Tarikh & Masa Mohon / Keluar Asrama</label>
+          <input id="leave-mohon" type="text" placeholder="Cth: 11/12/2026 (3:00 Petang)" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-700 block mb-1">Tarikh & Masa Pulang ke Asrama</label>
+          <input id="leave-pulang" type="text" placeholder="Cth: 13/12/2026 (6:00 Petang)" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs" />
+        </div>
+        <button id="btn-submit-leave" onclick="submitLeaveRequest()" class="w-full py-3 bg-blue-600 text-white font-extrabold text-xs rounded-xl shadow">
+          Hantar Permohonan ke sPERMOHONAN BALIK KAMPUNG
+        </button>
+      </div>
+    </div>
+  `);
+}
+
+async function submitLeaveRequest() {
+  const { profile } = state.guardianChildData;
+  const tarikhMohon = document.getElementById('leave-mohon').value.trim();
+  const tarikhPulang = document.getElementById('leave-pulang').value.trim();
+
+  if (!tarikhMohon || !tarikhPulang) {
+    showToast("Sila isi tarikh mohon dan tarikh pulang.");
+    return;
+  }
+
+  const btn = document.getElementById('btn-submit-leave');
+  btn.disabled = true;
+  btn.textContent = "Menghantar permohonan...";
+
+  const res = await callApi({
+    action: 'submitLeave',
+    email: profile.email,
+    tarikhMohon,
+    tarikhPulang
+  });
+
+  if (res.status === 'success') {
+    closeModal();
+    showToast("Permohonan balik kampung berjaya direkodkan!");
+    await refreshGuardianData();
+  } else {
+    btn.disabled = false;
+    btn.textContent = "Hantar Permohonan ke sPERMOHONAN BALIK KAMPUNG";
+    showToast(res.message || "Gagal menghantar permohonan.");
+  }
+}
+
+// ==========================================
+// 7. TAB ANALITIK (PENAPIS TARIKH + DASHBOARD RINGKAS ANALISIS KEHADIRAN)
+// ==========================================
+function renderAnalitik(container) {
+  const activeRecord = state.studentData || state.guardianChildData;
+  if (!activeRecord) {
+    container.innerHTML = `
+      <div class="ios-card p-5 text-center space-y-3 border border-blue-100">
+        <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto">
+          <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+        </div>
+        <h3 class="text-base font-extrabold text-blue-950">Analitik Kehadiran Terkawal</h3>
+        <p class="text-xs text-slate-500 leading-relaxed">
+          Demi keselamatan privasi pelajar, analitik kehadiran pagi & malam hanya dipaparkan selepas pelajar log masuk atau penjaga mengimbas Kod QR anak mereka.
+        </p>
+        <div class="flex gap-2 justify-center pt-1">
+          <button onclick="switchTab('pelajar')" class="bg-blue-600 text-white text-xs font-bold px-4 py-2 rounded-xl">Log Masuk Pelajar</button>
+          <button onclick="switchTab('penjaga')" class="bg-blue-800 text-white text-xs font-bold px-4 py-2 rounded-xl">Portal Penjaga</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const { profile, attendance, rawAttendance } = activeRecord;
+  const overallRate = getAttendanceRate(attendance);
+  const missed = hasMissedAttendance(attendance);
+
+  const records = Array.isArray(rawAttendance) ? rawAttendance : [];
+  const start = state.analitikStartDate;
+  const end = state.analitikEndDate;
+  const isFiltered = Boolean(start || end);
+
+  const filteredRecords = records.filter(r => {
+    const d = r.isoDate || "";
+    if (!d) return false;
+    if (start && d < start) return false;
+    if (end && d > end) return false;
+    return true;
+  });
+
+  // Pengiraan Statistik Dashboard Ringkas Analisis Kehadiran (berdasarkan tarikh yang ditapis)
+  const totalDays = filteredRecords.length;
+  const fullAdaDays = filteredRecords.filter(r => r.overallStatus === 'ADA' || (r.pagiHadir && r.malamHadir)).length;
+  const pagiHadirCount = filteredRecords.filter(r => r.pagiHadir).length;
+  const malamHadirCount = filteredRecords.filter(r => r.malamHadir).length;
+  const tidakHadirCount = filteredRecords.filter(r => !r.pagiHadir || !r.malamHadir).length;
+  const filteredRate = totalDays > 0
+    ? Math.round(((pagiHadirCount + malamHadirCount) / (totalDays * 2)) * 100)
+    : 0;
+
+  let rangeBadgeText = "Semua Tarikh";
+  if (start && end) rangeBadgeText = `${start} → ${end}`;
+  else if (start) rangeBadgeText = `Dari ${start}`;
+  else if (end) rangeBadgeText = `Hingga ${end}`;
+
+  container.innerHTML = `
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-extrabold text-blue-950">Analitik Kehadiran DELIMa</h2>
+          <p class="text-xs text-slate-500">${profile.nama} (${profile.kelas})</p>
+        </div>
+        <span class="text-sm font-extrabold px-3 py-1 rounded-xl ${missed ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-800'}">
+          ${overallRate}%
+        </span>
+      </div>
+    </div>
+
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-extrabold text-blue-950">Kehadiran Pagi & Malam</h3>
+          <p class="text-[10px] text-slate-400">Terkini di atas • Paparan: ${filteredRecords.length} daripada ${records.length} hari</p>
+        </div>
+        <button onclick="resetAnalitikDateFilter()" class="text-[11px] font-extrabold px-3 py-1.5 rounded-xl transition shrink-0 ${
+          !isFiltered ? 'bg-blue-600 text-white shadow-xs' : 'bg-blue-900 text-white hover:bg-blue-800'
+        }">
+          Semua Tarikh
+        </button>
+      </div>
+
+      <!-- Penapis Jangka Masa (Tarikh Mula & Tarikh Akhir) -->
+      <div class="bg-blue-50/60 p-3 rounded-2xl border border-blue-100 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-bold text-blue-900 flex items-center gap-1.5">
+            <i data-lucide="calendar-range" class="w-3.5 h-3.5 text-blue-600"></i> Tapis Mengikut Tempoh Tarikh
+          </span>
+          <span class="text-[10px] font-extrabold text-blue-700 bg-white border border-blue-200 px-2 py-0.5 rounded-full">
+            ${rangeBadgeText}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-[10px] font-bold text-slate-500 block mb-1">Tarikh Mula</label>
+            <input
+              type="date"
+              value="${start}"
+              onchange="setAnalitikStartDate(this.value)"
+              class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+            />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-500 block mb-1">Tarikh Akhir</label>
+            <input
+              type="date"
+              value="${end}"
+              onchange="setAnalitikEndDate(this.value)"
+              class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- DASHBOARD RINGKAS ANALISIS KEHADIRAN (TEMA BIRU & PUTIH) -->
+      <div class="rounded-2xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-3.5 text-white space-y-3 shadow-sm">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-1.5">
+            <i data-lucide="pie-chart" class="w-4 h-4 text-blue-200"></i>
+            <span class="text-xs font-extrabold tracking-tight">Ringkasan Analisis Kehadiran</span>
+          </div>
+          <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-white text-blue-800">
+            ${filteredRate}% Hadir
+          </span>
+        </div>
+
+        <!-- Bar Kemajuan Peratus Kehadiran -->
+        <div class="w-full h-2 bg-white/20 rounded-full overflow-hidden">
+          <div class="h-full bg-white rounded-full transition-all duration-300" style="width: ${filteredRate}%"></div>
+        </div>
+
+        <!-- Grid 4 Kad Metrik Ringkas -->
+        <div class="grid grid-cols-4 gap-1.5 text-center">
+          <div class="bg-white/15 rounded-xl p-2">
+            <p class="text-sm font-extrabold text-white">${totalDays}</p>
+            <p class="text-[9px] font-semibold text-blue-100 leading-tight mt-0.5">Jumlah Hari</p>
+          </div>
+          <div class="bg-white text-blue-900 rounded-xl p-2 shadow-xs">
+            <p class="text-sm font-extrabold text-blue-700">${fullAdaDays}</p>
+            <p class="text-[9px] font-bold text-blue-900 leading-tight mt-0.5">Lengkap (ADA)</p>
+          </div>
+          <div class="bg-white/15 rounded-xl p-2">
+            <p class="text-sm font-extrabold text-white">${pagiHadirCount}/${totalDays}</p>
+            <p class="text-[9px] font-semibold text-blue-100 leading-tight mt-0.5">Sesi Pagi</p>
+          </div>
+          <div class="bg-white/15 rounded-xl p-2">
+            <p class="text-sm font-extrabold text-white">${malamHadirCount}/${totalDays}</p>
+            <p class="text-[9px] font-semibold text-blue-100 leading-tight mt-0.5">Sesi Malam</p>
+          </div>
+        </div>
+
+        ${tidakHadirCount > 0 ? `
+          <p class="text-[10px] text-amber-200 font-semibold flex items-center gap-1 pt-0.5">
+            <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i>
+            Terdapat ${tidakHadirCount} hari tidak lengkap / tidak hadir dalam tempoh ini.
+          </p>
+        ` : `
+          <p class="text-[10px] text-blue-100 font-semibold flex items-center gap-1 pt-0.5">
+            <i data-lucide="check-circle" class="w-3.5 h-3.5 shrink-0"></i>
+            Cemerlang! Kehadiran pagi & malam penuh dalam tempoh ini.
+          </p>
+        `}
+      </div>
+
+      <!-- Senarai Rekod Kehadiran Pagi + Malam -->
+      <div class="space-y-2.5">
+        ${filteredRecords.length === 0 ? `
+          <div class="text-center py-6 space-y-1">
+            <p class="text-xs font-bold text-slate-500">Tiada rekod kehadiran dijumpai dalam tempoh tarikh yang dipilih.</p>
+            <p class="text-[10px] text-slate-400">Tekan butang <strong>Semua Tarikh</strong> di atas untuk melihat keseluruhan rekod.</p>
+          </div>
+        ` : filteredRecords.map(r => renderCombinedAttendanceCardHtml(r)).join('')}
+      </div>
+    </div>
+  `;
+}
+
+// ==========================================
+// 8. PANEL ADMIN / WARDEN (TERMASUK TETAPAN TAJUK & LOGO SISTEM)
+// ==========================================
+function renderAdmin(container) {
+  if (!state.adminPass) {
+    container.innerHTML = `
+      <div class="ios-card p-5 space-y-4 text-center border border-blue-100">
+        <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center mx-auto">
+          <i data-lucide="lock" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <h2 class="text-base font-extrabold text-blue-950">Panel Warden & Admin</h2>
+          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan tetapan tajuk/logo sistem serta permohonan balik kampung.</p>
+        </div>
+        <input id="admin-pass-input" type="password" placeholder="Kata laluan Admin" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs text-center font-bold" />
+        <button id="btn-admin-login" onclick="loginAdmin()" class="w-full py-3 bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow">
+          Buka Panel Admin
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  const previewLogo = state.pendingLogoBase64 !== null ? state.pendingLogoBase64 : state.branding.logoBase64;
+
+  container.innerHTML = `
+    <div class="ios-card p-4 flex items-center justify-between border border-blue-100">
+      <div>
+        <h2 class="text-base font-extrabold text-blue-950">Panel Kawalan Warden</h2>
+        <p class="text-xs text-slate-500">Tetapan Sistem & Balik Kampung</p>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="loadAdminLeaves()" class="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-xl">Refresh</button>
+        <button onclick="logoutAdmin()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl">Kunci</button>
+      </div>
+    </div>
+
+    <!-- Tetapan Tajuk & Logo Sistem (Admin Boleh Ubah & Muat Naik) -->
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
+          <i data-lucide="image" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h3 class="text-base font-extrabold text-blue-950">Tetapan Tajuk & Logo Sistem</h3>
+          <p class="text-[10px] text-slate-400">Perubahan akan dipaparkan pada bahagian atas aplikasi semua pengguna</p>
+        </div>
+      </div>
+
+      <div class="space-y-2.5">
+        <div>
+          <label class="text-xs font-bold text-slate-700 block mb-1">Tajuk Utama Sistem</label>
+          <textarea id="admin-system-title-input" rows="2" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600">${state.branding.title || DEFAULT_SYSTEM_TITLE}</textarea>
+        </div>
+
+        <div>
+          <label class="text-xs font-bold text-slate-700 block mb-1">Logo Kolej / Asrama (PNG / JPG)</label>
+          <div class="flex items-center gap-3 bg-blue-50/50 p-2.5 rounded-2xl border border-blue-100">
+            <div id="admin-logo-preview" class="w-12 h-12 rounded-xl bg-white border border-blue-200 flex items-center justify-center overflow-hidden shrink-0 p-1">
+              ${previewLogo
+                ? `<img src="${previewLogo}" alt="Pratonton Logo" class="w-full h-full object-contain" />`
+                : `<i data-lucide="school" class="w-5 h-5 text-blue-400"></i>`}
+            </div>
+            <div class="flex-1 space-y-1.5">
+              <input id="admin-logo-file" type="file" accept="image/*" onchange="handleLogoFileSelect(this)" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700" />
+              ${previewLogo ? `
+                <button type="button" onclick="clearAdminLogo()" class="text-[10px] font-bold text-rose-600 hover:underline">Buang Logo (Guna Ikon Lalai)</button>
+              ` : ''}
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-save-branding" onclick="saveAdminBranding()" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow active:scale-98 transition">
+          Simpan Tajuk & Logo Sistem
+        </button>
+      </div>
+    </div>
+
+    <!-- Senarai Permohonan Balik Kampung -->
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <h3 class="text-base font-extrabold text-blue-950">Senarai Permohonan Balik Kampung (${state.adminLeaves.length})</h3>
+      ${state.adminLeaves.length === 0 ? `
+        <p class="text-xs text-slate-400 text-center py-4">Tiada permohonan balik kampung dalam rekod.</p>
+      ` : state.adminLeaves.map(l => `
+        <div class="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-extrabold text-blue-700">BIL #${l.bil} • ${l.kelas} • ${l.dorm}</span>
+            <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
+              l.status === 'DILULUSKAN' ? 'bg-blue-600 text-white' :
+              l.status === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
+            }">${l.status}</span>
+          </div>
+          <div>
+            <p class="text-xs font-extrabold text-blue-950">${l.nama}</p>
+            <p class="text-[11px] text-slate-500">${l.email}</p>
+          </div>
+          <div class="text-[11px] text-slate-700 bg-white p-2.5 rounded-xl border border-blue-100 space-y-0.5">
+            <p><strong>Tarikh Mohon / Keluar:</strong> ${l.tarikhMohon}</p>
+            <p><strong>Tarikh Pulang:</strong> ${l.tarikhPulang}</p>
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button onclick="updateLeaveStatus(${l.rowNumber}, 'DILULUSKAN')" class="py-2 bg-blue-600 text-white text-xs font-bold rounded-xl active:scale-95">
+              Luluskan
+            </button>
+            <button onclick="updateLeaveStatus(${l.rowNumber}, 'DITOLAK')" class="py-2 bg-rose-600 text-white text-xs font-bold rounded-xl active:scale-95">
+              Tolak
+            </button>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function handleLogoFileSelect(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      const maxDim = 160;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const compressedDataUrl = canvas.toDataURL('image/png', 0.85);
+      state.pendingLogoBase64 = compressedDataUrl;
+      renderCurrentTab();
+      showToast("Logo sedia untuk disimpan. Tekan 'Simpan Tajuk & Logo Sistem'.");
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearAdminLogo() {
+  state.pendingLogoBase64 = "";
+  renderCurrentTab();
+}
+
+async function saveAdminBranding() {
+  const titleInput = document.getElementById('admin-system-title-input');
+  const newTitle = (titleInput ? titleInput.value.trim() : "") || DEFAULT_SYSTEM_TITLE;
+  const logoToSave = state.pendingLogoBase64 !== null ? state.pendingLogoBase64 : state.branding.logoBase64;
+
+  const btn = document.getElementById('btn-save-branding');
+  btn.disabled = true;
+  btn.textContent = "Menyimpan Tetapan...";
+
+  const res = await callApi({
+    action: 'adminSaveBranding',
+    adminPass: state.adminPass,
+    title: newTitle,
+    logoBase64: logoToSave
+  });
+
+  btn.disabled = false;
+  btn.textContent = "Simpan Tajuk & Logo Sistem";
+
+  if (res.status === 'success') {
+    state.branding = {
+      title: res.title,
+      logoBase64: res.logoBase64
+    };
+    state.pendingLogoBase64 = null;
+    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+    applyBrandingToHeader();
+    renderCurrentTab();
+    showToast("Tajuk dan logo sistem berjaya disimpan!");
+  } else {
+    showToast(res.message || "Gagal menyimpan tetapan.");
+  }
+}
+
+async function loginAdmin() {
+  const pass = document.getElementById('admin-pass-input').value.trim();
+  if (!pass) {
+    showToast("Sila masukkan kata laluan Admin.");
+    return;
+  }
+
+  const btn = document.getElementById('btn-admin-login');
+  btn.disabled = true;
+  btn.textContent = "Mengesahkan...";
+
+  const res = await callApi({ action: 'adminGetLeaves', adminPass: pass });
+
+  btn.disabled = false;
+  btn.textContent = "Buka Panel Admin";
+
+  if (res.status === 'success') {
+    state.adminPass = pass;
+    state.adminLeaves = res.leaves || [];
+    state.pendingLogoBase64 = null;
+    sessionStorage.setItem('easrama_admin_pass', pass);
+    showToast("Log masuk Admin berjaya.");
+    renderCurrentTab();
+  } else {
+    showToast(res.message || "Kata laluan Admin salah!");
+  }
+}
+
+async function loadAdminLeaves() {
+  if (!state.adminPass) return;
+  showToast("Memuatkan permohonan terkini...");
+  const res = await callApi({ action: 'adminGetLeaves', adminPass: state.adminPass });
+  if (res.status === 'success') {
+    state.adminLeaves = res.leaves || [];
+    renderCurrentTab();
+    showToast("Senarai dikemas kini.");
+  }
+}
+
+function logoutAdmin() {
+  state.adminPass = null;
+  state.adminLeaves = [];
+  state.pendingLogoBase64 = null;
+  sessionStorage.removeItem('easrama_admin_pass');
+  renderCurrentTab();
+}
+
+async function updateLeaveStatus(rowNumber, newStatus) {
+  showToast("Menyimpan pengesahan...");
+  const res = await callApi({
+    action: 'adminUpdateLeave',
+    adminPass: state.adminPass,
+    rowNumber,
+    newStatus
+  });
+  if (res.status === 'success') {
+    showToast(`Status dikemas kini kepada: ${newStatus}`);
+    await loadAdminLeaves();
+  } else {
+    showToast(res.message || "Gagal mengemas kini status.");
+  }
+}
+
+// Mulakan Aplikasi & Kemas Kini Status Butang Pasang
+updateInstallButtonVisibility();
+applyBrandingToHeader();
+fetchRemoteBranding();
+switchTab('home');
