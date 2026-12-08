@@ -46,6 +46,8 @@ let state = {
   currentTab: 'home',
   studentData: JSON.parse(sessionStorage.getItem('easrama_student_data')) || null,
   guardianChildData: JSON.parse(localStorage.getItem('easrama_guardian_data')) || null,
+  studentDateFilter: '',
+  guardianDateFilter: '',
   adminPass: sessionStorage.getItem('easrama_admin_pass') || null,
   adminLeaves: [],
   html5QrScanner: null,
@@ -96,7 +98,7 @@ async function callApi(payload) {
 }
 
 // ==========================================
-// 3. ANALITIK KELAYAKAN KEHADIRAN & FOTO
+// 3. ANALITIK & KOMPONEN PAPARAN sKEHADIRAN
 // ==========================================
 function hasMissedAttendance(attendanceList) {
   if (!attendanceList || attendanceList.length === 0) return true;
@@ -125,20 +127,90 @@ function formatProfileValue(val) {
   return `<span class="text-xs font-bold text-slate-800">${val}</span>`;
 }
 
-function renderStudentPhotoHtml(photoUrl, sizeClass = "w-16 h-20") {
-  if (photoUrl) {
-    return `
-      <div class="${sizeClass} rounded-2xl overflow-hidden border-2 border-blue-100 bg-slate-100 shrink-0 shadow-xs">
-        <img src="${photoUrl}" alt="Foto Passport Pelajar" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='<div class=\\'w-full h-full flex flex-col items-center justify-center text-slate-400 p-1 text-center\\'><i data-lucide=\\'user\\' class=\\'w-6 h-6\\'></i><span class=\\'text-[8px] font-bold leading-tight mt-0.5\\'>TIADA FOTO</span></div>'; lucide.createIcons();" />
-      </div>
-    `;
-  }
+// Komponen Senarai Kehadiran dari sKEHADIRAN + Penapis Tarikh (Terkini di Atas)
+function renderAttendanceSectionHtml(rawRecords, selectedDate, roleType) {
+  const records = Array.isArray(rawRecords) ? rawRecords : [];
+  const filtered = selectedDate
+    ? records.filter(r => r.isoDate === selectedDate)
+    : records;
+
+  const onChangeFn = roleType === 'student'
+    ? `setStudentDateFilter(this.value)`
+    : `setGuardianDateFilter(this.value)`;
+
+  const resetFn = roleType === 'student'
+    ? `setStudentDateFilter('')`
+    : `setGuardianDateFilter('')`;
+
   return `
-    <div class="${sizeClass} rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50 flex flex-col items-center justify-center text-amber-700 p-1 text-center shrink-0">
-      <i data-lucide="user" class="w-5 h-5"></i>
-      <span class="text-[8px] font-extrabold leading-tight mt-1">TIADA FOTO</span>
+    <div class="ios-card p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-extrabold text-slate-900">Rekod Kehadiran (sKEHADIRAN)</h3>
+          <p class="text-[10px] text-slate-400">Susunan tarikh terkini di atas • Jumlah: ${filtered.length} rekod</p>
+        </div>
+        <span class="text-[10px] font-extrabold bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full">
+          ${selectedDate ? selectedDate : 'Semua Tarikh'}
+        </span>
+      </div>
+
+      <!-- Bar Penapis Tarikh -->
+      <div class="flex items-center gap-2 bg-slate-50 p-2.5 rounded-2xl border border-slate-200/80">
+        <div class="flex items-center gap-1.5 text-slate-500 pl-1 shrink-0">
+          <i data-lucide="calendar" class="w-4 h-4 text-blue-600"></i>
+          <span class="text-[11px] font-bold">Tarikh:</span>
+        </div>
+        <input
+          type="date"
+          value="${selectedDate}"
+          onchange="${onChangeFn}"
+          class="flex-1 bg-white px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+        />
+        ${selectedDate ? `
+          <button onclick="${resetFn}" class="bg-slate-900 text-white text-[11px] font-bold px-3 py-1.5 rounded-xl shrink-0">
+            Semua
+          </button>
+        ` : ''}
+      </div>
+
+      <!-- Senarai Kad Kehadiran -->
+      <div class="space-y-2.5 max-h-[420px] overflow-y-auto pr-0.5">
+        ${filtered.length === 0 ? `
+          <div class="text-center py-6 space-y-1">
+            <p class="text-xs font-bold text-slate-500">Tiada rekod kehadiran dijumpai${selectedDate ? ' pada tarikh ' + selectedDate : ''}.</p>
+            <p class="text-[10px] text-slate-400">Pastikan penghantaran kehadiran dibuat menggunakan ID DELIMa rasmi.</p>
+          </div>
+        ` : filtered.map(r => `
+          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-extrabold text-slate-900">${r.displayDate}</span>
+                <span class="text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">${r.time}</span>
+              </div>
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                ${r.status}
+              </span>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] pt-1 border-t border-slate-200/60">
+              <span class="font-semibold text-slate-600">${r.statusKehadiran !== '-' ? r.statusKehadiran : r.sesi}</span>
+              ${r.program && r.program !== '-' ? `<span class="text-[10px] font-bold bg-slate-200/70 text-slate-700 px-2 py-0.5 rounded">${r.program}</span>` : ''}
+            </div>
+          </div>
+        `).join('')}
+      </div>
     </div>
   `;
+}
+
+function setStudentDateFilter(val) {
+  state.studentDateFilter = val;
+  renderCurrentTab();
+}
+
+function setGuardianDateFilter(val) {
+  state.guardianDateFilter = val;
+  renderCurrentTab();
 }
 
 // ==========================================
@@ -222,7 +294,7 @@ function renderHome(container) {
             </div>
             <div>
               <p class="text-xs font-extrabold text-slate-900">Pelajar Asrama</p>
-              <p class="text-[11px] text-slate-500">Semak profil sPENDAFTARAN, jana QR & status pulang</p>
+              <p class="text-[11px] text-slate-500">Semak profil, rekod sKEHADIRAN & jana QR</p>
             </div>
           </div>
           <span class="text-xs font-bold bg-slate-100 text-blue-600 px-3 py-1.5 rounded-full">Masuk</span>
@@ -235,7 +307,7 @@ function renderHome(container) {
             </div>
             <div>
               <p class="text-xs font-extrabold text-slate-900">Penjaga / Ibu Bapa</p>
-              <p class="text-[11px] text-slate-500">Imbas QR anak, pantau kehadiran & mohon pulang</p>
+              <p class="text-[11px] text-slate-500">Imbas QR anak, tapis tarikh kehadiran & mohon pulang</p>
             </div>
           </div>
           <span class="text-xs font-bold bg-slate-100 text-emerald-600 px-3 py-1.5 rounded-full">Imbas</span>
@@ -264,7 +336,7 @@ function copyText(txt) {
 }
 
 // ==========================================
-// 5. PORTAL PELAJAR (GAMBAR PASSPORT + PROFIL + QR)
+// 5. PORTAL PELAJAR (sKEHADIRAN + PENAPIS TARIKH + PROFIL + QR)
 // ==========================================
 function renderPelajar(container) {
   if (!state.studentData) {
@@ -307,22 +379,19 @@ function renderPelajar(container) {
     return;
   }
 
-  const { profile, attendance, leaves } = state.studentData;
+  const { profile, attendance, rawAttendance, leaves } = state.studentData;
   const missed = hasMissedAttendance(attendance);
   const rate = getAttendanceRate(attendance);
 
   container.innerHTML = `
     <div class="ios-card p-4 space-y-3">
-      <div class="flex items-start justify-between gap-3">
-        <div class="flex items-start gap-3">
-          ${renderStudentPhotoHtml(profile.photoUrl, "w-16 h-20")}
-          <div>
-            <span class="text-[10px] font-extrabold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
-              KELAS: ${profile.kelas} • DORM: ${profile.dorm}
-            </span>
-            <h2 class="text-sm font-extrabold text-slate-900 mt-1.5 leading-snug">${profile.nama}</h2>
-            <p class="text-[11px] text-slate-500 mt-0.5 break-all">${profile.email}</p>
-          </div>
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+            KELAS: ${profile.kelas} • DORM: ${profile.dorm}
+          </span>
+          <h2 class="text-base font-extrabold text-slate-900 mt-1.5">${profile.nama}</h2>
+          <p class="text-xs text-slate-500">${profile.email}</p>
         </div>
         <button onclick="logoutStudent()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl shrink-0">Keluar</button>
       </div>
@@ -340,7 +409,10 @@ function renderPelajar(container) {
       </div>
     </div>
 
-    <!-- Profil Pelajar Dinamik dari sPENDAFTARAN -->
+    <!-- Rekod Kehadiran dari sKEHADIRAN dengan Penapis Tarikh -->
+    ${renderAttendanceSectionHtml(rawAttendance, state.studentDateFilter, 'student')}
+
+    <!-- Profil Pelajar dari sPENDAFTARAN -->
     <div class="ios-card p-4 space-y-2.5">
       <div class="flex items-center justify-between">
         <div>
@@ -352,10 +424,6 @@ function renderPelajar(container) {
         </button>
       </div>
       <div class="divide-y divide-slate-100 text-xs">
-        <div class="py-2.5 flex justify-between items-center gap-3">
-          <span class="text-slate-500">Photo Passport Berbaju Korporat</span>
-          <div>${profile.photoUrl ? '<span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded">DIMUAT NAIK</span>' : '<span class="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">MAKLUMAT TIDAK LENGKAP</span>'}</div>
-        </div>
         ${(profile.fields && profile.fields.length > 0) ? profile.fields.map(f => `
           <div class="py-2.5 flex justify-between items-start gap-3">
             <span class="text-slate-500 shrink-0 max-w-[45%]">${f.label}</span>
@@ -400,25 +468,6 @@ function renderPelajar(container) {
         </div>
       `).join('')}
     </div>
-
-    <!-- Rekod Kehadiran Harian -->
-    <div class="ios-card p-4 space-y-2.5">
-      <h3 class="text-sm font-extrabold text-slate-900">Rekod Kehadiran (7-8 PG & 7-8 MLM)</h3>
-      ${(!attendance || attendance.length === 0) ? `
-        <p class="text-xs text-slate-400 text-center py-3">Tiada rekod kehadiran ditemui dalam sKEHADIRAN.</p>
-      ` : attendance.map(a => `
-        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between">
-          <div>
-            <p class="text-xs font-extrabold text-slate-800">${a.date}</p>
-            <p class="text-[11px] text-slate-500 mt-0.5">Pagi (7–8 PG): <strong class="${(a.pagi || '').includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${a.pagi}</strong></p>
-            <p class="text-[11px] text-slate-500">Malam (7–8 MLM): <strong class="${(a.malam || '').includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${a.malam}</strong></p>
-          </div>
-          <span class="text-[10px] font-extrabold px-2 py-1 rounded-lg ${a.status === 'LENGKAP' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
-            ${a.status}
-          </span>
-        </div>
-      `).join('')}
-    </div>
   `;
 
   setTimeout(() => {
@@ -458,8 +507,10 @@ async function handleStudentLogin() {
     state.studentData = {
       profile: res.profile,
       attendance: res.attendance,
+      rawAttendance: res.rawAttendance || [],
       leaves: res.leaves
     };
+    state.studentDateFilter = '';
     sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
     showToast("Log masuk berjaya!");
     renderCurrentTab();
@@ -470,22 +521,24 @@ async function handleStudentLogin() {
 
 async function refreshStudentData() {
   if (!state.studentData) return;
-  showToast("Mengemas kini data dari eHADIR...");
+  showToast("Mengemas kini rekod sKEHADIRAN...");
   const res = await callApi({ action: 'guardianAccess', email: state.studentData.profile.email });
   if (res.status === 'success') {
     state.studentData = {
       profile: res.profile,
       attendance: res.attendance,
+      rawAttendance: res.rawAttendance || [],
       leaves: res.leaves
     };
     sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
     renderCurrentTab();
-    showToast("Data berjaya dikemas kini.");
+    showToast("Rekod kehadiran berjaya dikemas kini.");
   }
 }
 
 function logoutStudent() {
   state.studentData = null;
+  state.studentDateFilter = '';
   sessionStorage.removeItem('easrama_student_data');
   renderCurrentTab();
 }
@@ -563,7 +616,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA (IMBAS QR & BALIK KAMPUNG)
+// 6. PORTAL PENJAGA (IMBAS QR + sKEHADIRAN + PENAPIS TARIKH)
 // ==========================================
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
@@ -598,21 +651,18 @@ function renderPenjaga(container) {
     return;
   }
 
-  const { profile, attendance, leaves } = state.guardianChildData;
+  const { profile, attendance, rawAttendance, leaves } = state.guardianChildData;
   const missed = hasMissedAttendance(attendance);
   const rate = getAttendanceRate(attendance);
 
   container.innerHTML = `
     <div class="ios-card p-4 space-y-3">
       <div class="flex items-start justify-between gap-2">
-        <div class="flex items-start gap-3">
-          ${renderStudentPhotoHtml(profile.photoUrl, "w-16 h-20")}
-          <div>
-            <span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">ANAK DIPAUTKAN</span>
-            <h2 class="text-sm font-extrabold text-slate-900 mt-1 leading-snug">${profile.nama}</h2>
-            <p class="text-xs text-slate-500">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
-            <p class="text-[11px] text-slate-400 mt-0.5 break-all">${profile.email}</p>
-          </div>
+        <div>
+          <span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">ANAK DIPAUTKAN</span>
+          <h2 class="text-base font-extrabold text-slate-900 mt-1">${profile.nama}</h2>
+          <p class="text-xs text-slate-500">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">${profile.email}</p>
         </div>
         <div class="flex flex-col gap-1.5 items-end shrink-0">
           <button onclick="unlinkGuardianChild()" class="text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-1.5 rounded-xl">Tukar Anak</button>
@@ -648,24 +698,10 @@ function renderPenjaga(container) {
       `}
     </div>
 
-    <div class="ios-card p-4 space-y-2.5">
-      <h3 class="text-sm font-extrabold text-slate-900">Pemantauan Kehadiran Harian Anak</h3>
-      ${(!attendance || attendance.length === 0) ? `
-        <p class="text-xs text-slate-400 text-center py-3">Tiada rekod kehadiran harian dijumpai.</p>
-      ` : attendance.map(a => `
-        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between">
-          <div>
-            <p class="text-xs font-extrabold text-slate-800">${a.date}</p>
-            <p class="text-[11px] text-slate-500 mt-0.5">Sesi Pagi (7–8 PG): <strong class="${(a.pagi || '').includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${a.pagi}</strong></p>
-            <p class="text-[11px] text-slate-500">Sesi Malam (7–8 MLM): <strong class="${(a.malam || '').includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${a.malam}</strong></p>
-          </div>
-          <span class="text-[10px] font-extrabold px-2 py-1 rounded-lg ${a.status === 'LENGKAP' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
-            ${a.status}
-          </span>
-        </div>
-      `).join('')}
-    </div>
+    <!-- Pemantauan Kehadiran Harian Anak (sKEHADIRAN) dengan Penapis Tarikh -->
+    ${renderAttendanceSectionHtml(rawAttendance, state.guardianDateFilter, 'guardian')}
 
+    <!-- Rekod Permohonan Balik Kampung Anak -->
     <div class="ios-card p-4 space-y-2.5">
       <h3 class="text-sm font-extrabold text-slate-900">Rekod Permohonan Balik Kampung</h3>
       ${(!leaves || leaves.length === 0) ? `
@@ -735,14 +771,16 @@ async function linkChildWithEmailValue(email) {
     showToast("Sila masukkan ID DELIMa pelajar.");
     return;
   }
-  showToast("Menyemak maklumat pelajar...");
+  showToast("Menyemak maklumat pelajar & kehadiran...");
   const res = await callApi({ action: 'guardianAccess', email });
   if (res.status === 'success') {
     state.guardianChildData = {
       profile: res.profile,
       attendance: res.attendance,
+      rawAttendance: res.rawAttendance || [],
       leaves: res.leaves
     };
+    state.guardianDateFilter = '';
     localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
     showToast(`Berjaya dipautkan dengan ${res.profile.nama}`);
     renderCurrentTab();
@@ -758,6 +796,7 @@ async function refreshGuardianData() {
 
 function unlinkGuardianChild() {
   state.guardianChildData = null;
+  state.guardianDateFilter = '';
   localStorage.removeItem('easrama_guardian_data');
   renderCurrentTab();
 }
@@ -824,7 +863,7 @@ async function submitLeaveRequest() {
 }
 
 // ==========================================
-// 7. TAB REKOD HARIAN
+// 7. TAB REKOD HARIAN (ANALITIK)
 // ==========================================
 function renderAnalitik(container) {
   const activeRecord = state.studentData || state.guardianChildData;
@@ -847,7 +886,7 @@ function renderAnalitik(container) {
     return;
   }
 
-  const { profile, attendance } = activeRecord;
+  const { profile, attendance, rawAttendance } = activeRecord;
   const rate = getAttendanceRate(attendance);
   const missed = hasMissedAttendance(attendance);
 
@@ -862,30 +901,13 @@ function renderAnalitik(container) {
           ${rate}%
         </span>
       </div>
-
-      <div class="space-y-2 pt-1">
-        ${attendance.map(a => `
-          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-extrabold text-slate-800">${a.date}</span>
-              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${a.status === 'LENGKAP' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
-                ${a.status}
-              </span>
-            </div>
-            <div class="grid grid-cols-2 gap-2 text-[11px]">
-              <div class="bg-white p-2 rounded-xl">
-                <span class="text-slate-400 block text-[10px]">Sesi Pagi (7-8 PG)</span>
-                <strong class="${a.pagi.includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${a.pagi}</strong>
-              </div>
-              <div class="bg-white p-2 rounded-xl">
-                <span class="text-slate-400 block text-[10px]">Sesi Malam (7-8 MLM)</span>
-                <strong class="${a.malam.includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${a.malam}</strong>
-              </div>
-            </div>
-          </div>
-        `).join('')}
-      </div>
     </div>
+
+    ${renderAttendanceSectionHtml(
+      rawAttendance,
+      state.studentData ? state.studentDateFilter : state.guardianDateFilter,
+      state.studentData ? 'student' : 'guardian'
+    )}
   `;
 }
 
