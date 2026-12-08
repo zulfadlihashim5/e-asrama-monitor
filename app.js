@@ -87,14 +87,14 @@ let state = {
   currentTab: 'home',
   branding: JSON.parse(localStorage.getItem('easrama_branding')) || {
     title: DEFAULT_SYSTEM_TITLE,
-    logoBase64: ''
+    logoBase64: '',
+    requiredDays: 3
   },
   pendingLogoBase64: null,
   studentData: JSON.parse(sessionStorage.getItem('easrama_student_data')) || null,
   guardianChildData: JSON.parse(localStorage.getItem('easrama_guardian_data')) || null,
   analitikStartDate: '',
   analitikEndDate: '',
-  guardianDateFilter: '',
   adminPass: sessionStorage.getItem('easrama_admin_pass') || null,
   adminLeaves: [],
   html5QrScanner: null,
@@ -126,10 +126,14 @@ async function fetchRemoteBranding() {
     if (res && res.status === 'success') {
       state.branding = {
         title: res.title || DEFAULT_SYSTEM_TITLE,
-        logoBase64: res.logoBase64 || ''
+        logoBase64: res.logoBase64 || '',
+        requiredDays: res.requiredDays || 3
       };
       localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
       applyBrandingToHeader();
+      if (state.currentTab === 'penjaga' || state.currentTab === 'pelajar' || state.currentTab === 'admin') {
+        renderCurrentTab();
+      }
     }
   } catch (e) {}
 }
@@ -178,17 +182,28 @@ async function callApi(payload) {
 }
 
 // ==========================================
-// 3. ANALITIK & KOMPONEN PAPARAN KEHADIRAN PAGI + MALAM
+// 3. ANALITIK & SEMAKAN N HARI BERTURUT-TURUT 'ADA'
 // ==========================================
-function hasMissedAttendance(attendanceList) {
-  if (!attendanceList || attendanceList.length === 0) return true;
-  return attendanceList.some(r =>
-    (r.pagi || "").toUpperCase().includes('TIDAK HADIR') ||
-    (r.pagi || "").toUpperCase().includes('GAGAL') ||
-    (r.malam || "").toUpperCase().includes('TIDAK HADIR') ||
-    (r.malam || "").toUpperCase().includes('GAGAL') ||
-    (r.status !== 'ADA' && r.status !== 'LENGKAP')
-  );
+function evaluateConsecutiveAdaEligibility(rawRecords, requiredDaysOverride) {
+  const requiredDays = Number(requiredDaysOverride || state.branding.requiredDays || 3);
+  const records = Array.isArray(rawRecords) ? rawRecords : [];
+  let consecutiveCount = 0;
+
+  // Kira bilangan hari berturut-turut berstatus 'ADA' (Hadir Pagi & Malam) dari tarikh terkini (tarikh mohon)
+  for (let i = 0; i < records.length; i++) {
+    const isAda = records[i].overallStatus === 'ADA' || (records[i].pagiHadir && records[i].malamHadir);
+    if (isAda) {
+      consecutiveCount++;
+    } else {
+      break;
+    }
+  }
+
+  return {
+    eligible: consecutiveCount >= requiredDays,
+    consecutiveDays: consecutiveCount,
+    requiredDays: requiredDays
+  };
 }
 
 function getAttendanceRate(attendanceList) {
@@ -279,60 +294,6 @@ function renderCombinedAttendanceCardHtml(r) {
   `;
 }
 
-// Komponen Penapis Tarikh Tunggal untuk Portal Penjaga
-function renderGuardianAttendanceSectionHtml(rawRecords, selectedDate) {
-  const records = Array.isArray(rawRecords) ? rawRecords : [];
-  const filtered = selectedDate
-    ? records.filter(r => r.isoDate === selectedDate)
-    : records;
-
-  return `
-    <div class="ios-card p-4 space-y-3 border border-blue-100">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-base font-extrabold text-blue-950">Kehadiran Pagi & Malam</h3>
-          <p class="text-[10px] text-slate-400">Susunan tarikh terkini di atas • Jumlah: ${filtered.length} hari</p>
-        </div>
-        <span class="text-[10px] font-extrabold bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full">
-          ${selectedDate ? selectedDate : 'Semua Tarikh'}
-        </span>
-      </div>
-
-      <div class="flex items-center gap-2 bg-blue-50/60 p-2.5 rounded-2xl border border-blue-100">
-        <div class="flex items-center gap-1.5 text-blue-700 pl-1 shrink-0">
-          <i data-lucide="calendar" class="w-4 h-4 text-blue-600"></i>
-          <span class="text-[11px] font-bold">Tarikh:</span>
-        </div>
-        <input
-          type="date"
-          value="${selectedDate}"
-          onchange="setGuardianDateFilter(this.value)"
-          class="flex-1 bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
-        />
-        ${selectedDate ? `
-          <button onclick="setGuardianDateFilter('')" class="bg-blue-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-xl shrink-0">
-            Semua
-          </button>
-        ` : ''}
-      </div>
-
-      <div class="space-y-2.5 max-h-[440px] overflow-y-auto pr-0.5">
-        ${filtered.length === 0 ? `
-          <div class="text-center py-6 space-y-1">
-            <p class="text-xs font-bold text-slate-500">Tiada rekod kehadiran dijumpai${selectedDate ? ' pada tarikh ' + selectedDate : ''}.</p>
-            <p class="text-[10px] text-slate-400">Pastikan penghantaran kehadiran dibuat menggunakan ID DELIMa rasmi.</p>
-          </div>
-        ` : filtered.map(r => renderCombinedAttendanceCardHtml(r)).join('')}
-      </div>
-    </div>
-  `;
-}
-
-function setGuardianDateFilter(val) {
-  state.guardianDateFilter = val;
-  renderCurrentTab();
-}
-
 function setAnalitikStartDate(val) {
   state.analitikStartDate = val;
   renderCurrentTab();
@@ -350,12 +311,11 @@ function resetAnalitikDateFilter() {
 }
 
 // ==========================================
-// 4. NAVIGASI & PAPARAN UTAMA (UPGRADE MENU + HOME BULAT BIRU IKON PUTIH)
+// 4. NAVIGASI & PAPARAN UTAMA
 // ==========================================
 function switchTab(tab) {
   state.currentTab = tab;
 
-  // Gaya Menu Kiri & Kanan (Pil lembut biru untuk tab aktif)
   ['pelajar', 'penjaga', 'analitik', 'admin'].forEach(t => {
     const btn = document.getElementById(`nav-${t}`);
     if (!btn) return;
@@ -366,7 +326,6 @@ function switchTab(tab) {
     }
   });
 
-  // Butang HOME Bulat Biru & Ikon Putih di Tengah
   const homeCircle = document.getElementById('nav-home-circle');
   const homeLabel = document.getElementById('nav-home-label');
   if (homeCircle) {
@@ -458,7 +417,7 @@ function renderHome(container) {
             </div>
             <div>
               <p class="text-xs font-extrabold text-blue-950">Penjaga / Ibu Bapa</p>
-              <p class="text-[11px] text-slate-500">Imbas QR anak, pantau pagi & malam serta mohon pulang</p>
+              <p class="text-[11px] text-slate-500">Imbas QR anak & mohon kebenaran balik kampung</p>
             </div>
           </div>
           <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Imbas</span>
@@ -471,7 +430,7 @@ function renderHome(container) {
             </div>
             <div>
               <p class="text-xs font-extrabold text-blue-950">Warden & Pentadbir</p>
-              <p class="text-[11px] text-slate-500">Semak permohonan & ubah logo/tajuk sistem</p>
+              <p class="text-[11px] text-slate-500">Semak permohonan, syarat hari & tetapan logo/tajuk</p>
             </div>
           </div>
           <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Admin</span>
@@ -487,7 +446,7 @@ function copyText(txt) {
 }
 
 // ==========================================
-// 5. PORTAL PELAJAR (TANPA REKOD KEHADIRAN - KEHADIRAN DI TAB ANALITIK SAHAJA)
+// 5. PORTAL PELAJAR
 // ==========================================
 function renderPelajar(container) {
   if (!state.studentData) {
@@ -530,9 +489,8 @@ function renderPelajar(container) {
     return;
   }
 
-  const { profile, attendance, leaves } = state.studentData;
-  const missed = hasMissedAttendance(attendance);
-  const rate = getAttendanceRate(attendance);
+  const { profile, rawAttendance, leaves } = state.studentData;
+  const elig = evaluateConsecutiveAdaEligibility(rawAttendance);
 
   container.innerHTML = `
     <div class="ios-card p-4 space-y-3 border border-blue-100">
@@ -547,16 +505,22 @@ function renderPelajar(container) {
         <button onclick="logoutStudent()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl shrink-0">Keluar</button>
       </div>
 
-      <div class="p-3 rounded-2xl ${missed ? 'bg-rose-50 border border-rose-200' : 'bg-blue-50 border border-blue-200'} flex items-center justify-between">
+      <div class="p-3 rounded-2xl ${!elig.eligible ? 'bg-rose-50 border border-rose-200' : 'bg-blue-50 border border-blue-200'} flex items-center justify-between gap-2">
         <div>
-          <p class="text-[11px] font-extrabold ${missed ? 'text-rose-800' : 'text-blue-900'}">
-            ${missed ? 'Amaran: Rekod Kehadiran Tidak Lengkap' : 'Status Kehadiran: Layak Balik Kampung (ADA)'}
+          <p class="text-[11px] font-extrabold ${!elig.eligible ? 'text-rose-800' : 'text-blue-900'}">
+            ${!elig.eligible
+              ? `Belum Layak Balik Kampung (${elig.consecutiveDays}/${elig.requiredDays} Hari ADA)`
+              : `Layak Balik Kampung (${elig.consecutiveDays} Hari Berturut-Turut ADA)`}
           </p>
-          <p class="text-[10px] ${missed ? 'text-rose-600' : 'text-blue-700'} mt-0.5">
-            ${missed ? 'Penjaga tidak dapat memohon balik kampung selagi ada sesi pagi atau malam tidak hadir.' : 'Kehadiran pagi & malam penuh. Penjaga boleh mengimbas QR untuk memohon balik kampung.'}
+          <p class="text-[10px] ${!elig.eligible ? 'text-rose-600' : 'text-blue-700'} mt-0.5">
+            ${!elig.eligible
+              ? `Perlu hadir pagi & malam ('ADA') selama ${elig.requiredDays} hari berturut-turut dari tarikh mohon.`
+              : `Syarat ${elig.requiredDays} hari berturut-turut dipenuhi. Penjaga boleh memohon balik kampung.`}
           </p>
         </div>
-        <span class="text-lg font-extrabold ${missed ? 'text-rose-700' : 'text-blue-700'}">${rate}%</span>
+        <span class="text-sm font-extrabold px-2.5 py-1 rounded-xl shrink-0 ${!elig.eligible ? 'bg-rose-100 text-rose-700' : 'bg-blue-600 text-white'}">
+          ${elig.consecutiveDays}/${elig.requiredDays}h
+        </span>
       </div>
 
       <button onclick="switchTab('analitik')" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-xs transition">
@@ -656,10 +620,15 @@ async function handleStudentLogin() {
   btn.textContent = "Log Masuk / Set Kata Laluan";
 
   if (res.status === 'success') {
+    if (res.eligibility && res.eligibility.requiredDays) {
+      state.branding.requiredDays = res.eligibility.requiredDays;
+      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+    }
     state.studentData = {
       profile: res.profile,
       attendance: res.attendance,
       rawAttendance: res.rawAttendance || [],
+      eligibility: res.eligibility || null,
       leaves: res.leaves
     };
     state.analitikStartDate = '';
@@ -677,10 +646,15 @@ async function refreshStudentData() {
   showToast("Mengemas kini data dari eHADIR & Surau Maghrib...");
   const res = await callApi({ action: 'guardianAccess', email: state.studentData.profile.email });
   if (res.status === 'success') {
+    if (res.eligibility && res.eligibility.requiredDays) {
+      state.branding.requiredDays = res.eligibility.requiredDays;
+      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+    }
     state.studentData = {
       profile: res.profile,
       attendance: res.attendance,
       rawAttendance: res.rawAttendance || [],
+      eligibility: res.eligibility || null,
       leaves: res.leaves
     };
     sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
@@ -770,7 +744,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA (IMBAS QR + KEHADIRAN PAGI & MALAM + PENAPIS TARIKH)
+// 6. PORTAL PENJAGA (TANPA SENARAI KEHADIRAN + SYARAT N HARI BERTURUT-TURUT 'ADA')
 // ==========================================
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
@@ -805,9 +779,8 @@ function renderPenjaga(container) {
     return;
   }
 
-  const { profile, attendance, rawAttendance, leaves } = state.guardianChildData;
-  const missed = hasMissedAttendance(attendance);
-  const rate = getAttendanceRate(attendance);
+  const { profile, rawAttendance, leaves } = state.guardianChildData;
+  const elig = evaluateConsecutiveAdaEligibility(rawAttendance);
 
   container.innerHTML = `
     <div class="ios-card p-4 space-y-3 border border-blue-100">
@@ -826,23 +799,31 @@ function renderPenjaga(container) {
         </div>
       </div>
 
-      ${missed ? `
+      ${!elig.eligible ? `
         <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
-          <div class="flex items-center gap-2 text-rose-700">
-            <i data-lucide="alert-triangle" class="w-5 h-5 shrink-0"></i>
-            <h4 class="text-xs font-extrabold">Permohonan Balik Kampung Disekat</h4>
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-rose-700">
+              <i data-lucide="alert-triangle" class="w-5 h-5 shrink-0"></i>
+              <h4 class="text-xs font-extrabold">Permohonan Balik Kampung Disekat</h4>
+            </div>
+            <span class="text-[10px] font-extrabold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full shrink-0">
+              ${elig.consecutiveDays} / ${elig.requiredDays} Hari ADA
+            </span>
           </div>
           <p class="text-[11px] text-rose-600 leading-relaxed">
-            Anak anda didapati mempunyai rekod <strong>TIDAK HADIR</strong> pada sesi Pagi (eHADIR) atau Malam (Surau Maghrib). Mengikut peraturan asrama, butang permohonan balik kampung tidak dipaparkan.
+            Syarat kelayakan memerlukan pelajar hadir sesi Pagi & Malam (<strong>ADA</strong>) selama <strong>${elig.requiredDays} hari berturut-turut</strong> dari tarikh mohon. Rekod berturut-turut anak anda setakat ini ialah <strong>${elig.consecutiveDays} hari</strong>.
           </p>
         </div>
       ` : `
         <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 space-y-2.5">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-extrabold text-blue-900 flex items-center gap-1.5">
-              <i data-lucide="check-circle-2" class="w-4 h-4 text-blue-600"></i> Rekod Kehadiran Pagi & Malam: ADA
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-blue-600 shrink-0"></i>
+              Layak Mohon (${elig.consecutiveDays} Hari Berturut-Turut ADA)
             </span>
-            <span class="text-xs font-extrabold text-blue-700">${rate}%</span>
+            <span class="text-[10px] font-extrabold bg-blue-600 text-white px-2 py-0.5 rounded-full shrink-0">
+              Syarat: ${elig.requiredDays} Hari
+            </span>
           </div>
           <button onclick="openLeaveRequestModal()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
             <i data-lucide="file-plus-2" class="w-4 h-4"></i>
@@ -851,9 +832,6 @@ function renderPenjaga(container) {
         </div>
       `}
     </div>
-
-    <!-- Pemantauan Kehadiran Pagi & Malam Anak dengan Penapis Tarikh -->
-    ${renderGuardianAttendanceSectionHtml(rawAttendance, state.guardianDateFilter)}
 
     <!-- Rekod Permohonan Balik Kampung Anak -->
     <div class="ios-card p-4 space-y-2.5 border border-blue-100">
@@ -925,16 +903,20 @@ async function linkChildWithEmailValue(email) {
     showToast("Sila masukkan ID DELIMa pelajar.");
     return;
   }
-  showToast("Menyemak maklumat pelajar & kehadiran...");
+  showToast("Menyemak maklumat pelajar & kelayakan...");
   const res = await callApi({ action: 'guardianAccess', email });
   if (res.status === 'success') {
+    if (res.eligibility && res.eligibility.requiredDays) {
+      state.branding.requiredDays = res.eligibility.requiredDays;
+      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+    }
     state.guardianChildData = {
       profile: res.profile,
       attendance: res.attendance,
       rawAttendance: res.rawAttendance || [],
+      eligibility: res.eligibility || null,
       leaves: res.leaves
     };
-    state.guardianDateFilter = '';
     localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
     showToast(`Berjaya dipautkan dengan ${res.profile.nama}`);
     renderCurrentTab();
@@ -950,7 +932,6 @@ async function refreshGuardianData() {
 
 function unlinkGuardianChild() {
   state.guardianChildData = null;
-  state.guardianDateFilter = '';
   localStorage.removeItem('easrama_guardian_data');
   renderCurrentTab();
 }
@@ -1042,7 +1023,7 @@ function renderAnalitik(container) {
 
   const { profile, attendance, rawAttendance } = activeRecord;
   const overallRate = getAttendanceRate(attendance);
-  const missed = hasMissedAttendance(attendance);
+  const elig = evaluateConsecutiveAdaEligibility(rawAttendance);
 
   const records = Array.isArray(rawAttendance) ? rawAttendance : [];
   const start = state.analitikStartDate;
@@ -1057,7 +1038,6 @@ function renderAnalitik(container) {
     return true;
   });
 
-  // Pengiraan Statistik Dashboard Ringkas Analisis Kehadiran (berdasarkan tarikh yang ditapis)
   const totalDays = filteredRecords.length;
   const fullAdaDays = filteredRecords.filter(r => r.overallStatus === 'ADA' || (r.pagiHadir && r.malamHadir)).length;
   const pagiHadirCount = filteredRecords.filter(r => r.pagiHadir).length;
@@ -1079,7 +1059,7 @@ function renderAnalitik(container) {
           <h2 class="text-base font-extrabold text-blue-950">Analitik Kehadiran DELIMa</h2>
           <p class="text-xs text-slate-500">${profile.nama} (${profile.kelas})</p>
         </div>
-        <span class="text-sm font-extrabold px-3 py-1 rounded-xl ${missed ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-800'}">
+        <span class="text-sm font-extrabold px-3 py-1 rounded-xl ${!elig.eligible ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-800'}">
           ${overallRate}%
         </span>
       </div>
@@ -1131,7 +1111,7 @@ function renderAnalitik(container) {
         </div>
       </div>
 
-      <!-- DASHBOARD RINGKAS ANALISIS KEHADIRAN (TEMA BIRU & PUTIH) -->
+      <!-- DASHBOARD RINGKAS ANALISIS KEHADIRAN -->
       <div class="rounded-2xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-3.5 text-white space-y-3 shadow-sm">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-1.5">
@@ -1143,12 +1123,10 @@ function renderAnalitik(container) {
           </span>
         </div>
 
-        <!-- Bar Kemajuan Peratus Kehadiran -->
         <div class="w-full h-2 bg-white/20 rounded-full overflow-hidden">
           <div class="h-full bg-white rounded-full transition-all duration-300" style="width: ${filteredRate}%"></div>
         </div>
 
-        <!-- Grid 4 Kad Metrik Ringkas -->
         <div class="grid grid-cols-4 gap-1.5 text-center">
           <div class="bg-white/15 rounded-xl p-2">
             <p class="text-sm font-extrabold text-white">${totalDays}</p>
@@ -1195,7 +1173,7 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN (TERMASUK TETAPAN TAJUK & LOGO SISTEM)
+// 8. PANEL ADMIN / WARDEN (SYARAT HARI BALIK KAMPUNG + TAJUK/LOGO + KELULUSAN)
 // ==========================================
 function renderAdmin(container) {
   if (!state.adminPass) {
@@ -1206,7 +1184,7 @@ function renderAdmin(container) {
         </div>
         <div>
           <h2 class="text-base font-extrabold text-blue-950">Panel Warden & Admin</h2>
-          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan tetapan tajuk/logo sistem serta permohonan balik kampung.</p>
+          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan syarat hari balik kampung, tajuk/logo sistem serta permohonan pulang.</p>
         </div>
         <input id="admin-pass-input" type="password" placeholder="Kata laluan Admin" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs text-center font-bold" />
         <button id="btn-admin-login" onclick="loginAdmin()" class="w-full py-3 bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow">
@@ -1218,12 +1196,13 @@ function renderAdmin(container) {
   }
 
   const previewLogo = state.pendingLogoBase64 !== null ? state.pendingLogoBase64 : state.branding.logoBase64;
+  const currentReqDays = state.branding.requiredDays || 3;
 
   container.innerHTML = `
     <div class="ios-card p-4 flex items-center justify-between border border-blue-100">
       <div>
         <h2 class="text-base font-extrabold text-blue-950">Panel Kawalan Warden</h2>
-        <p class="text-xs text-slate-500">Tetapan Sistem & Balik Kampung</p>
+        <p class="text-xs text-slate-500">Syarat Balik Kampung, Tetapan & Kelulusan</p>
       </div>
       <div class="flex gap-2">
         <button onclick="loadAdminLeaves()" class="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-xl">Refresh</button>
@@ -1231,7 +1210,30 @@ function renderAdmin(container) {
       </div>
     </div>
 
-    <!-- Tetapan Tajuk & Logo Sistem (Admin Boleh Ubah & Muat Naik) -->
+    <!-- Tetapan Syarat Bilangan Hari Berturut-Turut 'ADA' untuk Balik Kampung -->
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+          <i data-lucide="calendar-check-2" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h3 class="text-base font-extrabold text-blue-950">Syarat Kelayakan Balik Kampung</h3>
+          <p class="text-[10px] text-slate-400">Bilangan hari berturut-turut pelajar mesti berstatus 'ADA' (Hadir Pagi & Malam) dari tarikh mohon</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 bg-blue-50/60 p-3 rounded-2xl border border-blue-100">
+        <div class="flex-1">
+          <label class="text-[11px] font-bold text-blue-950 block mb-1">Bilangan Hari Berturut-Turut 'ADA'</label>
+          <input id="admin-required-days-input" type="number" min="1" max="60" value="${currentReqDays}" class="w-full bg-white px-3 py-2 rounded-xl border border-blue-200 text-xs font-extrabold text-blue-950 focus:outline-none focus:border-blue-600" />
+        </div>
+        <button id="btn-save-leave-rule" onclick="saveAdminLeaveRule()" class="mt-4 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow active:scale-95 transition shrink-0">
+          Simpan Syarat
+        </button>
+      </div>
+    </div>
+
+    <!-- Tetapan Tajuk & Logo Sistem -->
     <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-center gap-2">
         <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
@@ -1308,6 +1310,37 @@ function renderAdmin(container) {
   `;
 }
 
+async function saveAdminLeaveRule() {
+  const input = document.getElementById('admin-required-days-input');
+  const days = parseInt(input ? input.value : "3", 10);
+  if (isNaN(days) || days < 1 || days > 60) {
+    showToast("Masukkan nilai hari antara 1 hingga 60.");
+    return;
+  }
+
+  const btn = document.getElementById('btn-save-leave-rule');
+  btn.disabled = true;
+  btn.textContent = "Menyimpan...";
+
+  const res = await callApi({
+    action: 'adminSaveLeaveRule',
+    adminPass: state.adminPass,
+    requiredDays: days
+  });
+
+  btn.disabled = false;
+  btn.textContent = "Simpan Syarat";
+
+  if (res.status === 'success') {
+    state.branding.requiredDays = res.requiredDays;
+    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+    showToast(res.message || "Syarat balik kampung dikemas kini!");
+    renderCurrentTab();
+  } else {
+    showToast(res.message || "Gagal menyimpan syarat.");
+  }
+}
+
 function handleLogoFileSelect(input) {
   const file = input.files && input.files[0];
   if (!file) return;
@@ -1369,10 +1402,8 @@ async function saveAdminBranding() {
   btn.textContent = "Simpan Tajuk & Logo Sistem";
 
   if (res.status === 'success') {
-    state.branding = {
-      title: res.title,
-      logoBase64: res.logoBase64
-    };
+    state.branding.title = res.title;
+    state.branding.logoBase64 = res.logoBase64;
     state.pendingLogoBase64 = null;
     localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     applyBrandingToHeader();
@@ -1402,6 +1433,10 @@ async function loginAdmin() {
   if (res.status === 'success') {
     state.adminPass = pass;
     state.adminLeaves = res.leaves || [];
+    if (res.requiredDays) {
+      state.branding.requiredDays = res.requiredDays;
+      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+    }
     state.pendingLogoBase64 = null;
     sessionStorage.setItem('easrama_admin_pass', pass);
     showToast("Log masuk Admin berjaya.");
@@ -1417,6 +1452,10 @@ async function loadAdminLeaves() {
   const res = await callApi({ action: 'adminGetLeaves', adminPass: state.adminPass });
   if (res.status === 'success') {
     state.adminLeaves = res.leaves || [];
+    if (res.requiredDays) {
+      state.branding.requiredDays = res.requiredDays;
+      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+    }
     renderCurrentTab();
     showToast("Senarai dikemas kini.");
   }
