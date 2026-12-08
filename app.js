@@ -1,5 +1,5 @@
 // ==========================================
-// 1. DAFTAR SERVICE WORKER & PWA INSTALL
+// 1. DAFTAR SERVICE WORKER & PWA INSTALL (SEMBUNYI BILA SUDAH DIPASANG)
 // ==========================================
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -9,32 +9,72 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+function isAppInstalledOnPhone() {
+  const isStandaloneDisplay = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+  const isIosStandalone = window.navigator.standalone === true;
+  const isMarkedInstalled = localStorage.getItem('easrama_pwa_installed') === 'true';
+  return Boolean(isStandaloneDisplay || isIosStandalone || isMarkedInstalled);
+}
+
+function updateInstallButtonVisibility() {
+  const btn = document.getElementById('btn-install-app');
+  if (!btn) return;
+  if (isAppInstalledOnPhone()) {
+    btn.classList.add('hidden');
+  } else {
+    btn.classList.remove('hidden');
+  }
+}
+
 let deferredPrompt;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   deferredPrompt = e;
+  updateInstallButtonVisibility();
+});
+
+window.addEventListener('appinstalled', () => {
+  localStorage.setItem('easrama_pwa_installed', 'true');
+  deferredPrompt = null;
+  updateInstallButtonVisibility();
+  showToast("Aplikasi berjaya dipasang ke telefon anda!");
 });
 
 function triggerInstall() {
   if (deferredPrompt) {
     deferredPrompt.prompt();
-    deferredPrompt.userChoice.then(() => { deferredPrompt = null; });
+    deferredPrompt.userChoice.then((choice) => {
+      if (choice && choice.outcome === 'accepted') {
+        localStorage.setItem('easrama_pwa_installed', 'true');
+        updateInstallButtonVisibility();
+      }
+      deferredPrompt = null;
+    });
   } else {
     openModal(`
       <div class="text-center space-y-3">
         <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto">
           <i data-lucide="smartphone" class="w-6 h-6"></i>
         </div>
-        <h3 class="text-base font-extrabold text-slate-900">Pasang Aplikasi ke Telefon</h3>
+        <h3 class="text-base font-extrabold text-blue-950">Pasang Aplikasi ke Telefon</h3>
         <p class="text-xs text-slate-600 leading-relaxed">
           Untuk paparan skrin penuh seperti aplikasi sebenar:<br><br>
           <strong>Android (Chrome):</strong> Tekan ikon 3 titik (⋮) di penjuru atas kanan dan pilih <strong>"Add to Home screen" / "Install app"</strong>.<br><br>
           <strong>iPhone (Safari):</strong> Tekan ikon <strong>Share</strong> di bawah dan pilih <strong>"Add to Home Screen"</strong>.
         </p>
-        <button onclick="closeModal()" class="w-full py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold">Faham</button>
+        <div class="space-y-2 pt-1">
+          <button onclick="markAsInstalledManual()" class="w-full py-2.5 bg-blue-600 text-white rounded-xl text-xs font-extrabold">Saya Sudah Pasang (Sembunyikan Butang)</button>
+          <button onclick="closeModal()" class="w-full py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold">Tutup</button>
+        </div>
       </div>
     `);
   }
+}
+
+function markAsInstalledManual() {
+  localStorage.setItem('easrama_pwa_installed', 'true');
+  updateInstallButtonVisibility();
+  closeModal();
 }
 
 // ==========================================
@@ -70,11 +110,11 @@ function applyBrandingToHeader() {
   }
   if (logoBox) {
     if (state.branding.logoBase64) {
-      logoBox.className = "w-11 h-11 rounded-2xl bg-white flex items-center justify-center shadow-sm shrink-0 overflow-hidden border border-slate-200 p-1";
+      logoBox.className = "w-14 h-14 rounded-2xl bg-white flex items-center justify-center shadow-sm shrink-0 overflow-hidden border border-blue-200 p-1";
       logoBox.innerHTML = `<img src="${state.branding.logoBase64}" alt="Logo" class="w-full h-full object-contain" />`;
     } else {
-      logoBox.className = "w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-800 flex items-center justify-center text-white shadow-md shrink-0 overflow-hidden border border-slate-200";
-      logoBox.innerHTML = `<i data-lucide="school" class="w-5 h-5"></i>`;
+      logoBox.className = "w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-800 flex items-center justify-center text-white shadow-md shrink-0 overflow-hidden border border-blue-200";
+      logoBox.innerHTML = `<i data-lucide="school" class="w-7 h-7"></i>`;
       lucide.createIcons();
     }
   }
@@ -194,13 +234,13 @@ function renderCombinedAttendanceCardHtml(r) {
   const tarikhDenganHari = hariName ? `${r.displayDate} (${hariName})` : r.displayDate;
 
   return `
-    <div class="p-3.5 rounded-2xl bg-slate-50 border ${isAda ? 'border-emerald-200/80' : 'border-slate-200/80'} space-y-2.5">
+    <div class="p-3.5 rounded-2xl bg-blue-50/50 border ${isAda ? 'border-blue-200' : 'border-slate-200/80'} space-y-2.5">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <span class="text-xs font-extrabold text-slate-900">${tarikhDenganHari}</span>
+          <span class="text-xs font-extrabold text-blue-950">${tarikhDenganHari}</span>
         </div>
         <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
-          isAda ? 'bg-emerald-600 text-white shadow-xs' : 'bg-rose-100 text-rose-700'
+          isAda ? 'bg-blue-600 text-white shadow-xs' : 'bg-rose-100 text-rose-700'
         }">
           ${isAda ? 'ADA' : 'TIDAK LENGKAP'}
         </span>
@@ -208,13 +248,13 @@ function renderCombinedAttendanceCardHtml(r) {
 
       <div class="grid grid-cols-2 gap-2 text-[11px]">
         <!-- Kehadiran Pagi (sKEHADIRAN) -->
-        <div class="bg-white p-2.5 rounded-xl border ${r.pagiHadir ? 'border-emerald-200' : 'border-rose-200/80'} space-y-1">
+        <div class="bg-white p-2.5 rounded-xl border ${r.pagiHadir ? 'border-blue-200' : 'border-rose-200/80'} space-y-1">
           <div class="flex items-center justify-between">
             <span class="text-[10px] font-bold text-slate-400">KEHADIRAN PAGI</span>
-            ${r.pagiHadir ? `<span class="text-[9px] font-extrabold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">${r.pagiTime.slice(0, 5)}</span>` : ''}
+            ${r.pagiHadir ? `<span class="text-[9px] font-extrabold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">${r.pagiTime.slice(0, 5)}</span>` : ''}
           </div>
           ${r.pagiHadir ? `
-            <p class="font-extrabold text-emerald-700 leading-tight">${r.pagiStatus}</p>
+            <p class="font-extrabold text-blue-700 leading-tight">${r.pagiStatus}</p>
             ${r.pagiProgram && r.pagiProgram !== '-' ? `<p class="text-[9px] text-slate-500 truncate">${r.pagiProgram}</p>` : ''}
           ` : `
             <p class="font-extrabold text-rose-600">TIDAK HADIR</p>
@@ -222,13 +262,13 @@ function renderCombinedAttendanceCardHtml(r) {
         </div>
 
         <!-- Kehadiran Malam (SURAU MAGHRIB) -->
-        <div class="bg-white p-2.5 rounded-xl border ${r.malamHadir ? 'border-emerald-200' : 'border-rose-200/80'} space-y-1">
+        <div class="bg-white p-2.5 rounded-xl border ${r.malamHadir ? 'border-blue-200' : 'border-rose-200/80'} space-y-1">
           <div class="flex items-center justify-between">
             <span class="text-[10px] font-bold text-slate-400">KEHADIRAN MALAM</span>
-            ${r.malamHadir ? `<span class="text-[9px] font-extrabold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">${r.malamTime.slice(0, 5)}</span>` : ''}
+            ${r.malamHadir ? `<span class="text-[9px] font-extrabold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">${r.malamTime.slice(0, 5)}</span>` : ''}
           </div>
           ${r.malamHadir ? `
-            <p class="font-extrabold text-emerald-700 leading-tight">${r.malamStatus}</p>
+            <p class="font-extrabold text-blue-700 leading-tight">${r.malamStatus}</p>
             ${r.malamLokasi && r.malamLokasi !== '-' ? `<p class="text-[9px] text-slate-500 truncate">${r.malamLokasi}</p>` : ''}
           ` : `
             <p class="font-extrabold text-rose-600">TIDAK HADIR</p>
@@ -247,10 +287,10 @@ function renderGuardianAttendanceSectionHtml(rawRecords, selectedDate) {
     : records;
 
   return `
-    <div class="ios-card p-4 space-y-3">
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-center justify-between">
         <div>
-          <h3 class="text-sm font-extrabold text-slate-900">Kehadiran Pagi & Malam</h3>
+          <h3 class="text-base font-extrabold text-blue-950">Kehadiran Pagi & Malam</h3>
           <p class="text-[10px] text-slate-400">Susunan tarikh terkini di atas • Jumlah: ${filtered.length} hari</p>
         </div>
         <span class="text-[10px] font-extrabold bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full">
@@ -258,8 +298,8 @@ function renderGuardianAttendanceSectionHtml(rawRecords, selectedDate) {
         </span>
       </div>
 
-      <div class="flex items-center gap-2 bg-slate-50 p-2.5 rounded-2xl border border-slate-200/80">
-        <div class="flex items-center gap-1.5 text-slate-500 pl-1 shrink-0">
+      <div class="flex items-center gap-2 bg-blue-50/60 p-2.5 rounded-2xl border border-blue-100">
+        <div class="flex items-center gap-1.5 text-blue-700 pl-1 shrink-0">
           <i data-lucide="calendar" class="w-4 h-4 text-blue-600"></i>
           <span class="text-[11px] font-bold">Tarikh:</span>
         </div>
@@ -267,10 +307,10 @@ function renderGuardianAttendanceSectionHtml(rawRecords, selectedDate) {
           type="date"
           value="${selectedDate}"
           onchange="setGuardianDateFilter(this.value)"
-          class="flex-1 bg-white px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+          class="flex-1 bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
         />
         ${selectedDate ? `
-          <button onclick="setGuardianDateFilter('')" class="bg-slate-900 text-white text-[11px] font-bold px-3 py-1.5 rounded-xl shrink-0">
+          <button onclick="setGuardianDateFilter('')" class="bg-blue-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-xl shrink-0">
             Semua
           </button>
         ` : ''}
@@ -310,18 +350,30 @@ function resetAnalitikDateFilter() {
 }
 
 // ==========================================
-// 4. NAVIGASI & PAPARAN UTAMA
+// 4. NAVIGASI & PAPARAN UTAMA (TEMA BIRU & PUTIH)
 // ==========================================
 function switchTab(tab) {
   state.currentTab = tab;
-  document.querySelectorAll('.nav-btn').forEach(btn => {
-    btn.classList.remove('text-blue-600');
-    btn.classList.add('text-slate-400');
+
+  // Butang Kiri & Kanan berwarna PUTIH; yang aktif ditebalkan dengan garis bawah putih
+  ['pelajar', 'penjaga', 'analitik', 'admin'].forEach(t => {
+    const btn = document.getElementById(`nav-${t}`);
+    if (!btn) return;
+    if (t === tab) {
+      btn.className = "nav-btn flex flex-col items-center gap-1 text-white bg-blue-800/80 py-1.5 px-2 rounded-xl transition";
+    } else {
+      btn.className = "nav-btn flex flex-col items-center gap-1 text-white/85 hover:text-white py-1.5 px-2 transition";
+    }
   });
-  const activeBtn = document.getElementById(`nav-${tab}`);
-  if (activeBtn) {
-    activeBtn.classList.remove('text-slate-400');
-    activeBtn.classList.add('text-blue-600');
+
+  // Butang HOME menyerlah & berwarna BIRU
+  const homeCircle = document.getElementById('nav-home-circle');
+  if (homeCircle) {
+    if (tab === 'home') {
+      homeCircle.className = "w-15 h-15 rounded-full bg-blue-500 text-white flex items-center justify-center shadow-xl shadow-blue-950/50 border-4 border-white ring-4 ring-white/50 scale-105 transition";
+    } else {
+      homeCircle.className = "w-15 h-15 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-xl shadow-blue-950/40 border-4 border-white ring-2 ring-blue-300/40 transition";
+    }
   }
 
   const badges = {
@@ -347,79 +399,79 @@ function renderCurrentTab() {
 
 function renderHome(container) {
   container.innerHTML = `
-    <div class="rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-900 p-5 text-white shadow-lg relative overflow-hidden">
+    <div class="rounded-3xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-5 text-white shadow-lg relative overflow-hidden">
       <div class="relative z-10">
-        <span class="text-[10px] font-extrabold uppercase tracking-widest bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 px-2.5 py-1 rounded-full">
+        <span class="text-[10px] font-extrabold uppercase tracking-widest bg-white/15 border border-white/30 text-white px-2.5 py-1 rounded-full">
           SAMBUNGAN LIVE • eHADIR & SURAU MAGHRIB
         </span>
-        <h2 class="text-xl font-extrabold mt-2.5 leading-snug">Sistem Pemantauan Kehadiran & Balik Kampung</h2>
-        <p class="text-xs text-slate-300 mt-1 leading-relaxed">
+        <h2 class="text-base font-extrabold mt-2.5 leading-snug">Pemantauan Kehadiran & Balik Kampung</h2>
+        <p class="text-xs text-blue-100 mt-1 leading-relaxed">
           Penghantaran kehadiran wajib setiap hari bagi sesi <strong>Pagi (eHADIR)</strong> & <strong>Malam (Surau Maghrib)</strong> melalui AppSheet ID DELIMa.
         </p>
         <div class="flex gap-2 mt-4">
-          <button onclick="switchTab('pelajar')" class="bg-white text-slate-900 text-xs font-extrabold px-4 py-2.5 rounded-xl shadow active:scale-95 transition">
+          <button onclick="switchTab('pelajar')" class="bg-white text-blue-800 text-xs font-extrabold px-4 py-2.5 rounded-xl shadow active:scale-95 transition">
             Log Masuk Pelajar
           </button>
-          <button onclick="switchTab('penjaga')" class="bg-blue-600/90 border border-blue-400/40 text-white text-xs font-bold px-4 py-2.5 rounded-xl active:scale-95 transition">
+          <button onclick="switchTab('penjaga')" class="bg-blue-500/80 border border-white/40 text-white text-xs font-bold px-4 py-2.5 rounded-xl active:scale-95 transition">
             Imbas QR Penjaga
           </button>
         </div>
       </div>
-      <i data-lucide="shield-check" class="w-32 h-32 text-white/5 absolute -right-4 -bottom-4"></i>
+      <i data-lucide="shield-check" class="w-32 h-32 text-white/10 absolute -right-4 -bottom-4"></i>
     </div>
 
-    <div class="ios-card p-4 flex items-center gap-3 bg-emerald-50/60 border-emerald-200/80">
-      <div class="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+    <div class="ios-card p-4 flex items-center gap-3 bg-white border border-blue-100">
+      <div class="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0">
         <i data-lucide="lock" class="w-5 h-5"></i>
       </div>
       <div>
-        <h3 class="text-xs font-extrabold text-emerald-900">Perlindungan Data & Saringan Pelayan Aktif</h3>
-        <p class="text-[11px] text-emerald-700 mt-0.5 leading-snug">
+        <h3 class="text-xs font-extrabold text-blue-950">Perlindungan Data & Saringan Pelayan Aktif</h3>
+        <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">
           Semua kata laluan disulitkan (SHA-256) dan rekod hanya dipaparkan kepada pemilik ID DELIMa serta penjaga yang sah.
         </p>
       </div>
     </div>
 
-    <div class="ios-card p-4 space-y-2">
-      <h3 class="text-sm font-extrabold text-slate-900">Pilih Peranan Pengguna</h3>
-      <div class="divide-y divide-slate-100">
-        <div onclick="switchTab('pelajar')" class="py-3 flex items-center justify-between cursor-pointer active:bg-slate-50 rounded-xl px-1">
+    <div class="ios-card p-4 space-y-2 border border-blue-100">
+      <h3 class="text-base font-extrabold text-blue-950">Pilih Peranan Pengguna</h3>
+      <div class="divide-y divide-blue-50">
+        <div onclick="switchTab('pelajar')" class="py-3 flex items-center justify-between cursor-pointer active:bg-blue-50/60 rounded-xl px-1">
           <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center">
+            <div class="w-10 h-10 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center">
               <i data-lucide="graduation-cap" class="w-5 h-5"></i>
             </div>
             <div>
-              <p class="text-xs font-extrabold text-slate-900">Pelajar Asrama</p>
+              <p class="text-xs font-extrabold text-blue-950">Pelajar Asrama</p>
               <p class="text-[11px] text-slate-500">Semak profil, jana QR & status pulang</p>
             </div>
           </div>
-          <span class="text-xs font-bold bg-slate-100 text-blue-600 px-3 py-1.5 rounded-full">Masuk</span>
+          <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Masuk</span>
         </div>
 
-        <div onclick="switchTab('penjaga')" class="py-3 flex items-center justify-between cursor-pointer active:bg-slate-50 rounded-xl px-1">
+        <div onclick="switchTab('penjaga')" class="py-3 flex items-center justify-between cursor-pointer active:bg-blue-50/60 rounded-xl px-1">
           <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
+            <div class="w-10 h-10 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center">
               <i data-lucide="qr-code" class="w-5 h-5"></i>
             </div>
             <div>
-              <p class="text-xs font-extrabold text-slate-900">Penjaga / Ibu Bapa</p>
+              <p class="text-xs font-extrabold text-blue-950">Penjaga / Ibu Bapa</p>
               <p class="text-[11px] text-slate-500">Imbas QR anak, pantau pagi & malam serta mohon pulang</p>
             </div>
           </div>
-          <span class="text-xs font-bold bg-slate-100 text-emerald-600 px-3 py-1.5 rounded-full">Imbas</span>
+          <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Imbas</span>
         </div>
 
-        <div onclick="switchTab('admin')" class="py-3 flex items-center justify-between cursor-pointer active:bg-slate-50 rounded-xl px-1">
+        <div onclick="switchTab('admin')" class="py-3 flex items-center justify-between cursor-pointer active:bg-blue-50/60 rounded-xl px-1">
           <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center">
+            <div class="w-10 h-10 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center">
               <i data-lucide="shield" class="w-5 h-5"></i>
             </div>
             <div>
-              <p class="text-xs font-extrabold text-slate-900">Warden & Pentadbir</p>
+              <p class="text-xs font-extrabold text-blue-950">Warden & Pentadbir</p>
               <p class="text-[11px] text-slate-500">Semak permohonan & ubah logo/tajuk sistem</p>
             </div>
           </div>
-          <span class="text-xs font-bold bg-slate-100 text-amber-700 px-3 py-1.5 rounded-full">Admin</span>
+          <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Admin</span>
         </div>
       </div>
     </div>
@@ -437,13 +489,13 @@ function copyText(txt) {
 function renderPelajar(container) {
   if (!state.studentData) {
     container.innerHTML = `
-      <div class="ios-card p-5 space-y-4">
+      <div class="ios-card p-5 space-y-4 border border-blue-100">
         <div class="flex items-center gap-3">
           <div class="w-11 h-11 rounded-2xl bg-blue-600 text-white flex items-center justify-center">
             <i data-lucide="graduation-cap" class="w-6 h-6"></i>
           </div>
           <div>
-            <h2 class="text-base font-extrabold text-slate-900">Log Masuk Pelajar</h2>
+            <h2 class="text-base font-extrabold text-blue-950">Log Masuk Pelajar</h2>
             <p class="text-xs text-slate-500">Gunakan ID DELIMa berdaftar dalam eHADIR</p>
           </div>
         </div>
@@ -451,12 +503,12 @@ function renderPelajar(container) {
         <div class="space-y-3">
           <div>
             <label class="text-xs font-bold text-slate-700 block mb-1">ID DELIMa (E-mel)</label>
-            <input id="login-email" type="email" placeholder="contoh: m-8xxxxxxx@moe-dl.edu.my" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:outline-none focus:border-blue-600" />
+            <input id="login-email" type="email" placeholder="contoh: m-8xxxxxxx@moe-dl.edu.my" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
           </div>
 
           <div>
             <label class="text-xs font-bold text-slate-700 block mb-1">Kata Laluan</label>
-            <input id="login-pass" type="password" placeholder="Masukkan kata laluan (atau set baharu)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:outline-none focus:border-blue-600" />
+            <input id="login-pass" type="password" placeholder="Masukkan kata laluan (atau set baharu)" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
             <p class="text-[10px] text-slate-400 mt-1">*Jika log masuk kali pertama, kata laluan ini akan disimpan terus dalam sPASSWORD.</p>
           </div>
 
@@ -480,40 +532,40 @@ function renderPelajar(container) {
   const rate = getAttendanceRate(attendance);
 
   container.innerHTML = `
-    <div class="ios-card p-4 space-y-3">
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">
             KELAS: ${profile.kelas} • DORM: ${profile.dorm}
           </span>
-          <h2 class="text-base font-extrabold text-slate-900 mt-1.5">${profile.nama}</h2>
+          <h2 class="text-base font-extrabold text-blue-950 mt-1.5">${profile.nama}</h2>
           <p class="text-xs text-slate-500">${profile.email}</p>
         </div>
         <button onclick="logoutStudent()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl shrink-0">Keluar</button>
       </div>
 
-      <div class="p-3 rounded-2xl ${missed ? 'bg-rose-50 border border-rose-200' : 'bg-emerald-50 border border-emerald-200'} flex items-center justify-between">
+      <div class="p-3 rounded-2xl ${missed ? 'bg-rose-50 border border-rose-200' : 'bg-blue-50 border border-blue-200'} flex items-center justify-between">
         <div>
-          <p class="text-[11px] font-extrabold ${missed ? 'text-rose-800' : 'text-emerald-800'}">
+          <p class="text-[11px] font-extrabold ${missed ? 'text-rose-800' : 'text-blue-900'}">
             ${missed ? 'Amaran: Rekod Kehadiran Tidak Lengkap' : 'Status Kehadiran: Layak Balik Kampung (ADA)'}
           </p>
-          <p class="text-[10px] ${missed ? 'text-rose-600' : 'text-emerald-600'} mt-0.5">
+          <p class="text-[10px] ${missed ? 'text-rose-600' : 'text-blue-700'} mt-0.5">
             ${missed ? 'Penjaga tidak dapat memohon balik kampung selagi ada sesi pagi atau malam tidak hadir.' : 'Kehadiran pagi & malam penuh. Penjaga boleh mengimbas QR untuk memohon balik kampung.'}
           </p>
         </div>
-        <span class="text-lg font-extrabold ${missed ? 'text-rose-700' : 'text-emerald-700'}">${rate}%</span>
+        <span class="text-lg font-extrabold ${missed ? 'text-rose-700' : 'text-blue-700'}">${rate}%</span>
       </div>
 
-      <button onclick="switchTab('analitik')" class="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 transition">
+      <button onclick="switchTab('analitik')" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-xs transition">
         <i data-lucide="bar-chart-3" class="w-4 h-4"></i> Lihat Kehadiran Pagi & Malam di Tab Analitik
       </button>
     </div>
 
     <!-- Profil Pelajar dari sPENDAFTARAN -->
-    <div class="ios-card p-4 space-y-2.5">
+    <div class="ios-card p-4 space-y-2.5 border border-blue-100">
       <div class="flex items-center justify-between">
         <div>
-          <h3 class="text-sm font-extrabold text-slate-900">Profil Pelajar (sPENDAFTARAN)</h3>
+          <h3 class="text-base font-extrabold text-blue-950">Profil Pelajar (sPENDAFTARAN)</h3>
           <p class="text-[10px] text-slate-400">Ruangan kosong ditandakan sebagai maklumat tidak lengkap</p>
         </div>
         <button onclick="refreshStudentData()" class="text-xs font-bold text-blue-600 flex items-center gap-1">
@@ -535,28 +587,28 @@ function renderPelajar(container) {
     </div>
 
     <!-- Kod QR untuk Dikongsi Kepada Penjaga -->
-    <div class="ios-card p-4 text-center space-y-3">
+    <div class="ios-card p-4 text-center space-y-3 border border-blue-100">
       <div>
-        <h3 class="text-sm font-extrabold text-slate-900">Kod QR Akaun Pelajar</h3>
+        <h3 class="text-base font-extrabold text-blue-950">Kod QR Akaun Pelajar</h3>
         <p class="text-[11px] text-slate-500">Kongsikan kod QR ini kepada penjaga anda untuk memautkan pemantauan anak.</p>
       </div>
-      <div id="student-qrcode" class="flex justify-center p-3 bg-white rounded-2xl border border-slate-200 w-fit mx-auto"></div>
-      <button onclick="copyText('${profile.email}')" class="text-xs font-bold text-blue-600 bg-blue-50 px-4 py-2 rounded-xl inline-flex items-center gap-1.5">
+      <div id="student-qrcode" class="flex justify-center p-3 bg-white rounded-2xl border border-blue-200 w-fit mx-auto"></div>
+      <button onclick="copyText('${profile.email}')" class="text-xs font-bold text-blue-700 bg-blue-50 px-4 py-2 rounded-xl inline-flex items-center gap-1.5">
         <i data-lucide="share-2" class="w-3.5 h-3.5"></i> Salin ID DELIMa
       </button>
     </div>
 
     <!-- Status Permohonan Balik Kampung -->
-    <div class="ios-card p-4 space-y-3">
-      <h3 class="text-sm font-extrabold text-slate-900">Status Permohonan Balik Kampung</h3>
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <h3 class="text-base font-extrabold text-blue-950">Status Permohonan Balik Kampung</h3>
       ${(!leaves || leaves.length === 0) ? `
         <p class="text-xs text-slate-400 text-center py-3">Tiada permohonan balik kampung dibuat oleh penjaga setakat ini.</p>
       ` : leaves.map(l => `
-        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+        <div class="p-3 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-1.5">
           <div class="flex items-center justify-between">
             <span class="text-[10px] font-bold text-slate-400">Permohonan #${l.bil || '-'}</span>
             <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
-              l.status === 'DILULUSKAN' ? 'bg-emerald-100 text-emerald-700' :
+              l.status === 'DILULUSKAN' ? 'bg-blue-600 text-white' :
               l.status === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
             }">${l.status}</span>
           </div>
@@ -575,7 +627,7 @@ function renderPelajar(container) {
         text: JSON.stringify({ app: "e-Asrama", email: profile.email }),
         width: 150,
         height: 150,
-        colorDark: "#0F172A",
+        colorDark: "#1E3A8A",
         colorLight: "#FFFFFF"
       });
     }
@@ -646,11 +698,11 @@ function openForgotPasswordModal() {
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-extrabold text-slate-900">Set Semula Kata Laluan</h3>
+        <h3 class="text-base font-extrabold text-blue-950">Set Semula Kata Laluan</h3>
         <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
       <p class="text-xs text-slate-600">Masukkan e-mel ID DELIMa anda. Kod pengesahan (OTP) 6-digit akan dihantar terus ke peti masuk e-mel DELIMa anda.</p>
-      <input id="reset-email" type="email" placeholder="m-xxxxxxx@moe-dl.edu.my" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
+      <input id="reset-email" type="email" placeholder="m-xxxxxxx@moe-dl.edu.my" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs" />
       <button id="btn-send-otp" onclick="sendResetEmail()" class="w-full py-2.5 bg-blue-600 text-white font-bold text-xs rounded-xl">Hantar Kod OTP ke E-mel DELIMa</button>
     </div>
   `);
@@ -676,18 +728,18 @@ async function sendResetEmail() {
 
   openModal(`
     <div class="space-y-3">
-      <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+      <div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
         <strong>E-mel Dihantar!</strong> Sila semak peti masuk <strong>${email}</strong> untuk mendapatkan kod OTP 6-digit.
       </div>
       <div>
         <label class="text-xs font-bold text-slate-700 block mb-1">Kod OTP (Dari E-mel)</label>
-        <input id="reset-otp" type="text" placeholder="Masukkan 6 digit kod OTP" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
+        <input id="reset-otp" type="text" placeholder="Masukkan 6 digit kod OTP" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs" />
       </div>
       <div>
         <label class="text-xs font-bold text-slate-700 block mb-1">Kata Laluan Baharu</label>
-        <input id="reset-new-pass" type="password" placeholder="Masukkan kata laluan baharu" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
+        <input id="reset-new-pass" type="password" placeholder="Masukkan kata laluan baharu" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs" />
       </div>
-      <button id="btn-confirm-reset" onclick="confirmResetPassword('${email}')" class="w-full py-2.5 bg-slate-900 text-white font-bold text-xs rounded-xl">Simpan Kata Laluan Baharu</button>
+      <button id="btn-confirm-reset" onclick="confirmResetPassword('${email}')" class="w-full py-2.5 bg-blue-700 text-white font-bold text-xs rounded-xl">Simpan Kata Laluan Baharu</button>
     </div>
   `);
 }
@@ -720,30 +772,30 @@ async function confirmResetPassword(email) {
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
     container.innerHTML = `
-      <div class="ios-card p-5 space-y-4 text-center">
-        <div class="w-14 h-14 rounded-3xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+      <div class="ios-card p-5 space-y-4 text-center border border-blue-100">
+        <div class="w-14 h-14 rounded-3xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto">
           <i data-lucide="qr-code" class="w-7 h-7"></i>
         </div>
         <div>
-          <h2 class="text-base font-extrabold text-slate-900">Portal Pemantauan Penjaga</h2>
+          <h2 class="text-base font-extrabold text-blue-950">Portal Pemantauan Penjaga</h2>
           <p class="text-xs text-slate-500 mt-1 leading-relaxed">
             Imbas <strong>Kod QR</strong> daripada akaun pelajar untuk memautkan maklumat anak anda secara eksklusif. Penjaga hanya boleh melihat rekod anak sendiri sahaja.
           </p>
         </div>
 
-        <button onclick="startQrScanner()" class="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-2xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
+        <button onclick="startQrScanner()" class="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-2xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
           <i data-lucide="camera" class="w-4 h-4"></i>
           Imbas Kod QR Anak Sekarang
         </button>
 
         <div class="relative py-2">
-          <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-slate-200"></div></div>
+          <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-blue-100"></div></div>
           <div class="relative flex justify-center"><span class="bg-white px-2 text-[10px] font-bold text-slate-400 uppercase">Atau masukkan ID DELIMa anak</span></div>
         </div>
 
         <div class="flex gap-2">
-          <input id="manual-qr-email" type="email" placeholder="ID DELIMa anak (m-xxxx@moe-dl.edu.my)" class="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 text-xs" />
-          <button id="btn-link-manual" onclick="linkChildByEmail()" class="bg-slate-900 text-white text-xs font-bold px-4 rounded-xl">Paut</button>
+          <input id="manual-qr-email" type="email" placeholder="ID DELIMa anak (m-xxxx@moe-dl.edu.my)" class="flex-1 px-3 py-2.5 rounded-xl border border-blue-200 text-xs" />
+          <button id="btn-link-manual" onclick="linkChildByEmail()" class="bg-blue-700 text-white text-xs font-bold px-4 rounded-xl">Paut</button>
         </div>
       </div>
     `;
@@ -755,16 +807,16 @@ function renderPenjaga(container) {
   const rate = getAttendanceRate(attendance);
 
   container.innerHTML = `
-    <div class="ios-card p-4 space-y-3">
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">ANAK DIPAUTKAN</span>
-          <h2 class="text-base font-extrabold text-slate-900 mt-1">${profile.nama}</h2>
+          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">ANAK DIPAUTKAN</span>
+          <h2 class="text-base font-extrabold text-blue-950 mt-1">${profile.nama}</h2>
           <p class="text-xs text-slate-500">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
           <p class="text-[11px] text-slate-400 mt-0.5">${profile.email}</p>
         </div>
         <div class="flex flex-col gap-1.5 items-end shrink-0">
-          <button onclick="unlinkGuardianChild()" class="text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-1.5 rounded-xl">Tukar Anak</button>
+          <button onclick="unlinkGuardianChild()" class="text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-1.5 rounded-xl">Tukar Anak</button>
           <button onclick="refreshGuardianData()" class="text-[11px] font-bold text-blue-600 flex items-center gap-1">
             <i data-lucide="refresh-cw" class="w-3 h-3"></i> Kemas Kini
           </button>
@@ -782,12 +834,12 @@ function renderPenjaga(container) {
           </p>
         </div>
       ` : `
-        <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2.5">
+        <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 space-y-2.5">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-extrabold text-emerald-800 flex items-center gap-1.5">
-              <i data-lucide="check-circle-2" class="w-4 h-4"></i> Rekod Kehadiran Pagi & Malam: ADA
+            <span class="text-xs font-extrabold text-blue-900 flex items-center gap-1.5">
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-blue-600"></i> Rekod Kehadiran Pagi & Malam: ADA
             </span>
-            <span class="text-xs font-extrabold text-emerald-700">${rate}%</span>
+            <span class="text-xs font-extrabold text-blue-700">${rate}%</span>
           </div>
           <button onclick="openLeaveRequestModal()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
             <i data-lucide="file-plus-2" class="w-4 h-4"></i>
@@ -801,16 +853,16 @@ function renderPenjaga(container) {
     ${renderGuardianAttendanceSectionHtml(rawAttendance, state.guardianDateFilter)}
 
     <!-- Rekod Permohonan Balik Kampung Anak -->
-    <div class="ios-card p-4 space-y-2.5">
-      <h3 class="text-sm font-extrabold text-slate-900">Rekod Permohonan Balik Kampung</h3>
+    <div class="ios-card p-4 space-y-2.5 border border-blue-100">
+      <h3 class="text-base font-extrabold text-blue-950">Rekod Permohonan Balik Kampung</h3>
       ${(!leaves || leaves.length === 0) ? `
         <p class="text-xs text-slate-400 text-center py-2">Tiada permohonan direkodkan.</p>
       ` : leaves.map(l => `
-        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
+        <div class="p-3 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-1">
           <div class="flex items-center justify-between">
             <span class="text-[10px] font-bold text-slate-400">Permohonan #${l.bil || '-'}</span>
             <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
-              l.status === 'DILULUSKAN' ? 'bg-emerald-100 text-emerald-700' :
+              l.status === 'DILULUSKAN' ? 'bg-blue-600 text-white' :
               l.status === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
             }">${l.status}</span>
           </div>
@@ -826,7 +878,7 @@ function startQrScanner() {
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
-        <h3 class="text-sm font-extrabold text-slate-900">Imbas Kod QR Pelajar</h3>
+        <h3 class="text-base font-extrabold text-blue-950">Imbas Kod QR Pelajar</h3>
         <button onclick="closeModal()" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
       <div id="qr-reader" class="w-full rounded-2xl overflow-hidden bg-slate-900"></div>
@@ -905,21 +957,21 @@ function openLeaveRequestModal() {
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-extrabold text-slate-900">Borang Balik Kampung</h3>
+        <h3 class="text-base font-extrabold text-blue-950">Borang Balik Kampung</h3>
         <button onclick="closeModal()" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
-      <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-0.5">
-        <p class="font-extrabold text-slate-900">${profile.nama}</p>
-        <p class="text-slate-500">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
+      <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-100 text-xs space-y-0.5">
+        <p class="font-extrabold text-blue-950">${profile.nama}</p>
+        <p class="text-slate-600">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
       </div>
       <div class="space-y-2.5">
         <div>
           <label class="text-xs font-bold text-slate-700 block mb-1">Tarikh & Masa Mohon / Keluar Asrama</label>
-          <input id="leave-mohon" type="text" placeholder="Cth: 11/12/2026 (3:00 Petang)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          <input id="leave-mohon" type="text" placeholder="Cth: 11/12/2026 (3:00 Petang)" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs" />
         </div>
         <div>
           <label class="text-xs font-bold text-slate-700 block mb-1">Tarikh & Masa Pulang ke Asrama</label>
-          <input id="leave-pulang" type="text" placeholder="Cth: 13/12/2026 (6:00 Petang)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          <input id="leave-pulang" type="text" placeholder="Cth: 13/12/2026 (6:00 Petang)" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs" />
         </div>
         <button id="btn-submit-leave" onclick="submitLeaveRequest()" class="w-full py-3 bg-blue-600 text-white font-extrabold text-xs rounded-xl shadow">
           Hantar Permohonan ke sPERMOHONAN BALIK KAMPUNG
@@ -968,17 +1020,17 @@ function renderAnalitik(container) {
   const activeRecord = state.studentData || state.guardianChildData;
   if (!activeRecord) {
     container.innerHTML = `
-      <div class="ios-card p-5 text-center space-y-3">
+      <div class="ios-card p-5 text-center space-y-3 border border-blue-100">
         <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto">
           <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
         </div>
-        <h3 class="text-sm font-extrabold text-slate-900">Analitik Kehadiran Terkawal</h3>
+        <h3 class="text-base font-extrabold text-blue-950">Analitik Kehadiran Terkawal</h3>
         <p class="text-xs text-slate-500 leading-relaxed">
           Demi keselamatan privasi pelajar, analitik kehadiran pagi & malam hanya dipaparkan selepas pelajar log masuk atau penjaga mengimbas Kod QR anak mereka.
         </p>
         <div class="flex gap-2 justify-center pt-1">
           <button onclick="switchTab('pelajar')" class="bg-blue-600 text-white text-xs font-bold px-4 py-2 rounded-xl">Log Masuk Pelajar</button>
-          <button onclick="switchTab('penjaga')" class="bg-emerald-600 text-white text-xs font-bold px-4 py-2 rounded-xl">Portal Penjaga</button>
+          <button onclick="switchTab('penjaga')" class="bg-blue-800 text-white text-xs font-bold px-4 py-2 rounded-xl">Portal Penjaga</button>
         </div>
       </div>
     `;
@@ -1018,38 +1070,38 @@ function renderAnalitik(container) {
   else if (end) rangeBadgeText = `Hingga ${end}`;
 
   container.innerHTML = `
-    <div class="ios-card p-4 space-y-3">
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-base font-extrabold text-slate-900">Analitik Kehadiran DELIMa</h2>
+          <h2 class="text-base font-extrabold text-blue-950">Analitik Kehadiran DELIMa</h2>
           <p class="text-xs text-slate-500">${profile.nama} (${profile.kelas})</p>
         </div>
-        <span class="text-sm font-extrabold px-3 py-1 rounded-xl ${missed ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">
+        <span class="text-sm font-extrabold px-3 py-1 rounded-xl ${missed ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-800'}">
           ${overallRate}%
         </span>
       </div>
     </div>
 
-    <div class="ios-card p-4 space-y-3">
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <h3 class="text-sm font-extrabold text-slate-900">Kehadiran Pagi & Malam</h3>
+          <h3 class="text-base font-extrabold text-blue-950">Kehadiran Pagi & Malam</h3>
           <p class="text-[10px] text-slate-400">Terkini di atas • Paparan: ${filteredRecords.length} daripada ${records.length} hari</p>
         </div>
         <button onclick="resetAnalitikDateFilter()" class="text-[11px] font-extrabold px-3 py-1.5 rounded-xl transition shrink-0 ${
-          !isFiltered ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-900 text-white hover:bg-slate-800'
+          !isFiltered ? 'bg-blue-600 text-white shadow-xs' : 'bg-blue-900 text-white hover:bg-blue-800'
         }">
           Semua Tarikh
         </button>
       </div>
 
       <!-- Penapis Jangka Masa (Tarikh Mula & Tarikh Akhir) -->
-      <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-2">
+      <div class="bg-blue-50/60 p-3 rounded-2xl border border-blue-100 space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-[11px] font-bold text-slate-600 flex items-center gap-1.5">
+          <span class="text-[11px] font-bold text-blue-900 flex items-center gap-1.5">
             <i data-lucide="calendar-range" class="w-3.5 h-3.5 text-blue-600"></i> Tapis Mengikut Tempoh Tarikh
           </span>
-          <span class="text-[10px] font-extrabold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-full">
+          <span class="text-[10px] font-extrabold text-blue-700 bg-white border border-blue-200 px-2 py-0.5 rounded-full">
             ${rangeBadgeText}
           </span>
         </div>
@@ -1061,7 +1113,7 @@ function renderAnalitik(container) {
               type="date"
               value="${start}"
               onchange="setAnalitikStartDate(this.value)"
-              class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+              class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
             />
           </div>
           <div>
@@ -1070,58 +1122,56 @@ function renderAnalitik(container) {
               type="date"
               value="${end}"
               onchange="setAnalitikEndDate(this.value)"
-              class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+              class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
             />
           </div>
         </div>
       </div>
 
-      <!-- DASHBOARD RINGKAS ANALISIS KEHADIRAN -->
-      <div class="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950 p-3.5 text-white space-y-3 shadow-sm">
+      <!-- DASHBOARD RINGKAS ANALISIS KEHADIRAN (TEMA BIRU & PUTIH) -->
+      <div class="rounded-2xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-3.5 text-white space-y-3 shadow-sm">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-1.5">
-            <i data-lucide="pie-chart" class="w-4 h-4 text-blue-400"></i>
+            <i data-lucide="pie-chart" class="w-4 h-4 text-blue-200"></i>
             <span class="text-xs font-extrabold tracking-tight">Ringkasan Analisis Kehadiran</span>
           </div>
-          <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full ${
-            filteredRate >= 80 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
-          }">
+          <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-white text-blue-800">
             ${filteredRate}% Hadir
           </span>
         </div>
 
         <!-- Bar Kemajuan Peratus Kehadiran -->
-        <div class="w-full h-2 bg-white/10 rounded-full overflow-hidden">
-          <div class="h-full ${filteredRate >= 80 ? 'bg-emerald-400' : 'bg-amber-400'} rounded-full transition-all duration-300" style="width: ${filteredRate}%"></div>
+        <div class="w-full h-2 bg-white/20 rounded-full overflow-hidden">
+          <div class="h-full bg-white rounded-full transition-all duration-300" style="width: ${filteredRate}%"></div>
         </div>
 
         <!-- Grid 4 Kad Metrik Ringkas -->
         <div class="grid grid-cols-4 gap-1.5 text-center">
-          <div class="bg-white/10 rounded-xl p-2">
+          <div class="bg-white/15 rounded-xl p-2">
             <p class="text-sm font-extrabold text-white">${totalDays}</p>
-            <p class="text-[9px] font-semibold text-slate-300 leading-tight mt-0.5">Jumlah Hari</p>
+            <p class="text-[9px] font-semibold text-blue-100 leading-tight mt-0.5">Jumlah Hari</p>
           </div>
-          <div class="bg-emerald-500/20 border border-emerald-400/20 rounded-xl p-2">
-            <p class="text-sm font-extrabold text-emerald-300">${fullAdaDays}</p>
-            <p class="text-[9px] font-semibold text-emerald-200 leading-tight mt-0.5">Lengkap (ADA)</p>
+          <div class="bg-white text-blue-900 rounded-xl p-2 shadow-xs">
+            <p class="text-sm font-extrabold text-blue-700">${fullAdaDays}</p>
+            <p class="text-[9px] font-bold text-blue-900 leading-tight mt-0.5">Lengkap (ADA)</p>
           </div>
-          <div class="bg-blue-500/20 border border-blue-400/20 rounded-xl p-2">
-            <p class="text-sm font-extrabold text-blue-300">${pagiHadirCount}/${totalDays}</p>
-            <p class="text-[9px] font-semibold text-blue-200 leading-tight mt-0.5">Sesi Pagi</p>
+          <div class="bg-white/15 rounded-xl p-2">
+            <p class="text-sm font-extrabold text-white">${pagiHadirCount}/${totalDays}</p>
+            <p class="text-[9px] font-semibold text-blue-100 leading-tight mt-0.5">Sesi Pagi</p>
           </div>
-          <div class="bg-indigo-500/20 border border-indigo-400/20 rounded-xl p-2">
-            <p class="text-sm font-extrabold text-indigo-300">${malamHadirCount}/${totalDays}</p>
-            <p class="text-[9px] font-semibold text-indigo-200 leading-tight mt-0.5">Sesi Malam</p>
+          <div class="bg-white/15 rounded-xl p-2">
+            <p class="text-sm font-extrabold text-white">${malamHadirCount}/${totalDays}</p>
+            <p class="text-[9px] font-semibold text-blue-100 leading-tight mt-0.5">Sesi Malam</p>
           </div>
         </div>
 
         ${tidakHadirCount > 0 ? `
-          <p class="text-[10px] text-rose-300 font-semibold flex items-center gap-1 pt-0.5">
+          <p class="text-[10px] text-amber-200 font-semibold flex items-center gap-1 pt-0.5">
             <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i>
             Terdapat ${tidakHadirCount} hari tidak lengkap / tidak hadir dalam tempoh ini.
           </p>
         ` : `
-          <p class="text-[10px] text-emerald-300 font-semibold flex items-center gap-1 pt-0.5">
+          <p class="text-[10px] text-blue-100 font-semibold flex items-center gap-1 pt-0.5">
             <i data-lucide="check-circle" class="w-3.5 h-3.5 shrink-0"></i>
             Cemerlang! Kehadiran pagi & malam penuh dalam tempoh ini.
           </p>
@@ -1147,16 +1197,16 @@ function renderAnalitik(container) {
 function renderAdmin(container) {
   if (!state.adminPass) {
     container.innerHTML = `
-      <div class="ios-card p-5 space-y-4 text-center">
-        <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
+      <div class="ios-card p-5 space-y-4 text-center border border-blue-100">
+        <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center mx-auto">
           <i data-lucide="lock" class="w-6 h-6"></i>
         </div>
         <div>
-          <h2 class="text-base font-extrabold text-slate-900">Panel Warden & Admin</h2>
+          <h2 class="text-base font-extrabold text-blue-950">Panel Warden & Admin</h2>
           <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan tetapan tajuk/logo sistem serta permohonan balik kampung.</p>
         </div>
-        <input id="admin-pass-input" type="password" placeholder="Kata laluan Admin" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-center font-bold" />
-        <button id="btn-admin-login" onclick="loginAdmin()" class="w-full py-3 bg-slate-900 text-white font-extrabold text-xs rounded-xl shadow">
+        <input id="admin-pass-input" type="password" placeholder="Kata laluan Admin" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs text-center font-bold" />
+        <button id="btn-admin-login" onclick="loginAdmin()" class="w-full py-3 bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow">
           Buka Panel Admin
         </button>
       </div>
@@ -1167,25 +1217,25 @@ function renderAdmin(container) {
   const previewLogo = state.pendingLogoBase64 !== null ? state.pendingLogoBase64 : state.branding.logoBase64;
 
   container.innerHTML = `
-    <div class="ios-card p-4 flex items-center justify-between">
+    <div class="ios-card p-4 flex items-center justify-between border border-blue-100">
       <div>
-        <h2 class="text-base font-extrabold text-slate-900">Panel Kawalan Warden</h2>
+        <h2 class="text-base font-extrabold text-blue-950">Panel Kawalan Warden</h2>
         <p class="text-xs text-slate-500">Tetapan Sistem & Balik Kampung</p>
       </div>
       <div class="flex gap-2">
-        <button onclick="loadAdminLeaves()" class="text-xs font-bold text-blue-600 bg-blue-50 px-3 py-1.5 rounded-xl">Refresh</button>
+        <button onclick="loadAdminLeaves()" class="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-xl">Refresh</button>
         <button onclick="logoutAdmin()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl">Kunci</button>
       </div>
     </div>
 
     <!-- Tetapan Tajuk & Logo Sistem (Admin Boleh Ubah & Muat Naik) -->
-    <div class="ios-card p-4 space-y-3">
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-center gap-2">
         <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
           <i data-lucide="image" class="w-4 h-4"></i>
         </div>
         <div>
-          <h3 class="text-sm font-extrabold text-slate-900">Tetapan Tajuk & Logo Sistem</h3>
+          <h3 class="text-base font-extrabold text-blue-950">Tetapan Tajuk & Logo Sistem</h3>
           <p class="text-[10px] text-slate-400">Perubahan akan dipaparkan pada bahagian atas aplikasi semua pengguna</p>
         </div>
       </div>
@@ -1193,19 +1243,19 @@ function renderAdmin(container) {
       <div class="space-y-2.5">
         <div>
           <label class="text-xs font-bold text-slate-700 block mb-1">Tajuk Utama Sistem</label>
-          <textarea id="admin-system-title-input" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600">${state.branding.title || DEFAULT_SYSTEM_TITLE}</textarea>
+          <textarea id="admin-system-title-input" rows="2" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600">${state.branding.title || DEFAULT_SYSTEM_TITLE}</textarea>
         </div>
 
         <div>
           <label class="text-xs font-bold text-slate-700 block mb-1">Logo Kolej / Asrama (PNG / JPG)</label>
-          <div class="flex items-center gap-3 bg-slate-50 p-2.5 rounded-2xl border border-slate-200">
-            <div id="admin-logo-preview" class="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 p-1">
+          <div class="flex items-center gap-3 bg-blue-50/50 p-2.5 rounded-2xl border border-blue-100">
+            <div id="admin-logo-preview" class="w-12 h-12 rounded-xl bg-white border border-blue-200 flex items-center justify-center overflow-hidden shrink-0 p-1">
               ${previewLogo
                 ? `<img src="${previewLogo}" alt="Pratonton Logo" class="w-full h-full object-contain" />`
-                : `<i data-lucide="school" class="w-5 h-5 text-slate-400"></i>`}
+                : `<i data-lucide="school" class="w-5 h-5 text-blue-400"></i>`}
             </div>
             <div class="flex-1 space-y-1.5">
-              <input id="admin-logo-file" type="file" accept="image/*" onchange="handleLogoFileSelect(this)" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" />
+              <input id="admin-logo-file" type="file" accept="image/*" onchange="handleLogoFileSelect(this)" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700" />
               ${previewLogo ? `
                 <button type="button" onclick="clearAdminLogo()" class="text-[10px] font-bold text-rose-600 hover:underline">Buang Logo (Guna Ikon Lalai)</button>
               ` : ''}
@@ -1220,29 +1270,29 @@ function renderAdmin(container) {
     </div>
 
     <!-- Senarai Permohonan Balik Kampung -->
-    <div class="ios-card p-4 space-y-3">
-      <h3 class="text-sm font-extrabold text-slate-900">Senarai Permohonan Balik Kampung (${state.adminLeaves.length})</h3>
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <h3 class="text-base font-extrabold text-blue-950">Senarai Permohonan Balik Kampung (${state.adminLeaves.length})</h3>
       ${state.adminLeaves.length === 0 ? `
         <p class="text-xs text-slate-400 text-center py-4">Tiada permohonan balik kampung dalam rekod.</p>
       ` : state.adminLeaves.map(l => `
-        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+        <div class="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-[10px] font-extrabold text-blue-600">BIL #${l.bil} • ${l.kelas} • ${l.dorm}</span>
+            <span class="text-[10px] font-extrabold text-blue-700">BIL #${l.bil} • ${l.kelas} • ${l.dorm}</span>
             <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
-              l.status === 'DILULUSKAN' ? 'bg-emerald-100 text-emerald-700' :
+              l.status === 'DILULUSKAN' ? 'bg-blue-600 text-white' :
               l.status === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
             }">${l.status}</span>
           </div>
           <div>
-            <p class="text-xs font-extrabold text-slate-900">${l.nama}</p>
+            <p class="text-xs font-extrabold text-blue-950">${l.nama}</p>
             <p class="text-[11px] text-slate-500">${l.email}</p>
           </div>
-          <div class="text-[11px] text-slate-700 bg-white p-2.5 rounded-xl border border-slate-200/60 space-y-0.5">
+          <div class="text-[11px] text-slate-700 bg-white p-2.5 rounded-xl border border-blue-100 space-y-0.5">
             <p><strong>Tarikh Mohon / Keluar:</strong> ${l.tarikhMohon}</p>
             <p><strong>Tarikh Pulang:</strong> ${l.tarikhPulang}</p>
           </div>
           <div class="grid grid-cols-2 gap-2 pt-1">
-            <button onclick="updateLeaveStatus(${l.rowNumber}, 'DILULUSKAN')" class="py-2 bg-emerald-600 text-white text-xs font-bold rounded-xl active:scale-95">
+            <button onclick="updateLeaveStatus(${l.rowNumber}, 'DILULUSKAN')" class="py-2 bg-blue-600 text-white text-xs font-bold rounded-xl active:scale-95">
               Luluskan
             </button>
             <button onclick="updateLeaveStatus(${l.rowNumber}, 'DITOLAK')" class="py-2 bg-rose-600 text-white text-xs font-bold rounded-xl active:scale-95">
@@ -1263,7 +1313,6 @@ function handleLogoFileSelect(input) {
   reader.onload = function(e) {
     const img = new Image();
     img.onload = function() {
-      // Kecilkan saiz logo kepada maksimum 160x160px supaya ringan disimpan dalam Google Sheet
       const maxDim = 160;
       let w = img.width;
       let h = img.height;
@@ -1394,7 +1443,8 @@ async function updateLeaveStatus(rowNumber, newStatus) {
   }
 }
 
-// Mulakan Aplikasi & Muat Turun Tetapan Tajuk/Logo Terkini
+// Mulakan Aplikasi & Kemas Kini Status Butang Pasang
+updateInstallButtonVisibility();
 applyBrandingToHeader();
 fetchRemoteBranding();
 switchTab('home');
