@@ -36,74 +36,25 @@ function triggerInstall() {
 }
 
 // ==========================================
-// 2. KONFIGURASI GOOGLE SHEET API & DATA
+// 2. KONFIGURASI GOOGLE APPS SCRIPT API
 // ==========================================
-// URL Web App Google Apps Script akan dimasukkan di panel Admin atau di sini
-const DEFAULT_API_URL = "";
-
-const DEFAULT_STUDENTS = [
-  {
-    email: "m-1029384@moe-dl.edu.my",
-    name: "Ahmad Danial Bin Zulkifli",
-    tingkatan: "4 Sains 1",
-    dorm: "Blok A - 12",
-    password: "",
-    attendance: [
-      { date: "2026-12-08", pagi: "Hadir (07:14)", malam: "Hadir (19:22)", status: "LENGKAP" },
-      { date: "2026-12-07", pagi: "Hadir (07:08)", malam: "Hadir (19:40)", status: "LENGKAP" }
-    ]
-  },
-  {
-    email: "m-5566778@moe-dl.edu.my",
-    name: "Nurul Aina Binti Roslan",
-    tingkatan: "5 Akaun",
-    dorm: "Blok Puteri B - 04",
-    password: "123",
-    attendance: [
-      { date: "2026-12-08", pagi: "Hadir (07:31)", malam: "GAGAL HANTAR", status: "TIDAK LENGKAP" },
-      { date: "2026-12-07", pagi: "Hadir (07:10)", malam: "Hadir (19:05)", status: "LENGKAP" }
-    ]
-  }
-];
-
-const DEFAULT_LEAVES = [
-  {
-    id: "BK-2026-001",
-    studentEmail: "m-1029384@moe-dl.edu.my",
-    studentName: "Ahmad Danial Bin Zulkifli",
-    dorm: "Blok A - 12",
-    guardianName: "Zulkifli Bin Ahmad",
-    guardianPhone: "012-3456789",
-    dateOut: "2026-12-11 (Jumaat, 3:00 PM)",
-    dateIn: "2026-12-13 (Ahad, 6:00 PM)",
-    reason: "Kenduri kahwin kakak di Ipoh",
-    status: "DILULUSKAN"
-  }
-];
+const API_URL = "https://script.google.com/macros/s/AKfycbyZb6mY7gHFDEE4qk84nX255xsEH03HmZ-tJkEFL5zAxB6-KEwX0NARCpN1bVAsQWbFgw/exec";
 
 let state = {
   currentTab: 'home',
-  students: JSON.parse(localStorage.getItem('easrama_students')) || DEFAULT_STUDENTS,
-  leaves: JSON.parse(localStorage.getItem('easrama_leaves')) || DEFAULT_LEAVES,
-  apiUrl: localStorage.getItem('easrama_api_url') || DEFAULT_API_URL,
-  loggedStudentEmail: sessionStorage.getItem('easrama_student_email') || null,
-  linkedGuardianEmail: localStorage.getItem('easrama_guardian_child') || null,
-  isAdminLoggedIn: sessionStorage.getItem('easrama_admin') === 'true',
+  studentData: JSON.parse(sessionStorage.getItem('easrama_student_data')) || null,
+  guardianChildData: JSON.parse(localStorage.getItem('easrama_guardian_data')) || null,
+  adminPass: sessionStorage.getItem('easrama_admin_pass') || null,
+  adminLeaves: [],
   html5QrScanner: null,
-  isSyncing: false
+  isLoading: false
 };
-
-function saveLocalCache() {
-  localStorage.setItem('easrama_students', JSON.stringify(state.students));
-  localStorage.setItem('easrama_leaves', JSON.stringify(state.leaves));
-  localStorage.setItem('easrama_api_url', state.apiUrl);
-}
 
 function showToast(msg) {
   const t = document.getElementById('toast');
   document.getElementById('toast-msg').textContent = msg;
   t.classList.remove('hidden');
-  setTimeout(() => t.classList.add('hidden'), 3200);
+  setTimeout(() => t.classList.add('hidden'), 3500);
 }
 
 function openModal(html) {
@@ -125,78 +76,56 @@ function closeModal() {
   overlay.classList.remove('flex');
 }
 
-// ==========================================
-// 3. KOMUNIKASI DUA HALA KE GOOGLE SHEET API
-// ==========================================
-async function syncFromGoogleSheet() {
-  if (!state.apiUrl) {
-    showToast("Sila masukkan URL Google Apps Script di panel Admin.");
-    return;
-  }
-  state.isSyncing = true;
-  showToast("Menyegerak data dari Google Sheet...");
+// Fungsi penghantar permintaan selamat ke Google Apps Script
+async function callApi(payload) {
+  state.isLoading = true;
   try {
-    const response = await fetch(`${state.apiUrl}?action=getAll`);
-    const data = await response.json();
-    if (data.status === 'success') {
-      if (Array.isArray(data.students) && data.students.length > 0) {
-        state.students = data.students;
-      }
-      if (Array.isArray(data.leaves)) {
-        state.leaves = data.leaves;
-      }
-      saveLocalCache();
-      renderCurrentTab();
-      showToast("Data Google Sheet berjaya dikemas kini!");
-    } else {
-      showToast("Ralat: " + (data.message || "Gagal membaca data."));
-    }
-  } catch (err) {
-    showToast("Gagal menyambung ke Google Sheet. Semak URL API.");
-  } finally {
-    state.isSyncing = false;
-  }
-}
-
-async function postToGoogleSheet(payload) {
-  if (!state.apiUrl) return;
-  try {
-    await fetch(state.apiUrl, {
+    const response = await fetch(API_URL, {
       method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
     });
+    const data = await response.json();
+    return data;
   } catch (err) {
-    console.error("Ralat simpan ke Google Sheet:", err);
+    return { status: 'error', message: 'Ralat rangkaian. Pastikan sambungan internet aktif.' };
+  } finally {
+    state.isLoading = false;
   }
 }
 
 // ==========================================
-// 4. LOGIK KELAYAKAN & ANALITIK DELIMA
+// 3. ANALITIK KELAYAKAN KEHADIRAN
 // ==========================================
-function hasMissedAttendance(student) {
-  if (!student || !student.attendance || student.attendance.length === 0) return true;
-  return student.attendance.some(r =>
+function hasMissedAttendance(attendanceList) {
+  if (!attendanceList || attendanceList.length === 0) return true;
+  return attendanceList.some(r =>
     (r.pagi || "").toUpperCase().includes('GAGAL') ||
     (r.malam || "").toUpperCase().includes('GAGAL') ||
     r.status === 'TIDAK LENGKAP'
   );
 }
 
-function getAttendanceRate(student) {
-  if (!student || !student.attendance || !student.attendance.length) return 0;
-  let totalSlots = student.attendance.length * 2;
+function getAttendanceRate(attendanceList) {
+  if (!attendanceList || attendanceList.length === 0) return 0;
+  let totalSlots = attendanceList.length * 2;
   let attended = 0;
-  student.attendance.forEach(r => {
+  attendanceList.forEach(r => {
     if (!(r.pagi || "").toUpperCase().includes('GAGAL')) attended++;
     if (!(r.malam || "").toUpperCase().includes('GAGAL')) attended++;
   });
   return Math.round((attended / totalSlots) * 100);
 }
 
+function formatProfileValue(val) {
+  if (!val || val === "MAKLUMAT TIDAK LENGKAP") {
+    return `<span class="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">MAKLUMAT TIDAK LENGKAP</span>`;
+  }
+  return `<span class="text-xs font-bold text-slate-800">${val}</span>`;
+}
+
 // ==========================================
-// 5. NAVIGASI & PAPARAN ANTARAMUKA
+// 4. NAVIGASI & PAPARAN UTAMA
 // ==========================================
 function switchTab(tab) {
   state.currentTab = tab;
@@ -214,7 +143,7 @@ function switchTab(tab) {
     home: 'Laman Utama',
     pelajar: 'Portal Pelajar',
     penjaga: 'Portal Penjaga',
-    analitik: 'Analitik DELIMa',
+    analitik: 'Rekod Harian',
     admin: 'Warden / Admin'
   };
   document.getElementById('header-role-badge').textContent = badges[tab] || 'e-Asrama';
@@ -232,84 +161,69 @@ function renderCurrentTab() {
 }
 
 function renderHome(container) {
-  const totalStudents = state.students.length;
-  const compliantCount = state.students.filter(s => !hasMissedAttendance(s)).length;
-  const missedCount = totalStudents - compliantCount;
-  const pendingLeaves = state.leaves.filter(l => l.status === 'MENUNGGU KELULUSAN').length;
-
   container.innerHTML = `
     <div class="rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-900 p-5 text-white shadow-lg relative overflow-hidden">
       <div class="relative z-10">
-        <span class="text-[10px] font-extrabold uppercase tracking-widest bg-blue-500/30 border border-blue-400/30 text-blue-200 px-2.5 py-1 rounded-full">
-          SISTEM BERSEPADU ASRAMA
+        <span class="text-[10px] font-extrabold uppercase tracking-widest bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 px-2.5 py-1 rounded-full">
+          SAMBUNGAN LIVE • eHADIR & eASRAMA
         </span>
-        <h2 class="text-xl font-extrabold mt-2.5 leading-snug">Rekod Kehadiran Harian & Kebenaran Pulang</h2>
+        <h2 class="text-xl font-extrabold mt-2.5 leading-snug">Sistem Pemantauan Kehadiran & Balik Kampung</h2>
         <p class="text-xs text-slate-300 mt-1 leading-relaxed">
-          Penghantaran wajib setiap hari pada jam <strong>7:00–8:00 Pagi</strong> & <strong>7:00–8:00 Malam</strong> melalui AppSheet DELIMa.
+          Penghantaran kehadiran wajib setiap hari pada jam <strong>7:00–8:00 Pagi</strong> & <strong>7:00–8:00 Malam</strong> melalui AppSheet ID DELIMa.
         </p>
         <div class="flex gap-2 mt-4">
           <button onclick="switchTab('pelajar')" class="bg-white text-slate-900 text-xs font-extrabold px-4 py-2.5 rounded-xl shadow active:scale-95 transition">
             Log Masuk Pelajar
           </button>
-          <button onclick="switchTab('penjaga')" class="bg-blue-600/80 border border-blue-400/40 text-white text-xs font-bold px-4 py-2.5 rounded-xl active:scale-95 transition">
+          <button onclick="switchTab('penjaga')" class="bg-blue-600/90 border border-blue-400/40 text-white text-xs font-bold px-4 py-2.5 rounded-xl active:scale-95 transition">
             Imbas QR Penjaga
           </button>
         </div>
       </div>
-      <i data-lucide="qr-code" class="w-32 h-32 text-white/5 absolute -right-4 -bottom-4"></i>
+      <i data-lucide="shield-check" class="w-32 h-32 text-white/5 absolute -right-4 -bottom-4"></i>
     </div>
 
-    <div class="grid grid-cols-3 gap-2.5">
-      <div class="ios-card p-3.5 text-center">
-        <p class="text-[10px] font-bold text-slate-400 uppercase">Hadir Penuh</p>
-        <p class="text-2xl font-extrabold text-emerald-600 mt-1">${compliantCount}</p>
-        <p class="text-[10px] text-slate-500 mt-0.5">Layak Balik</p>
+    <!-- Kad Status Keselamatan -->
+    <div class="ios-card p-4 flex items-center gap-3 bg-emerald-50/60 border-emerald-200/80">
+      <div class="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+        <i data-lucide="lock" class="w-5 h-5"></i>
       </div>
-      <div class="ios-card p-3.5 text-center">
-        <p class="text-[10px] font-bold text-slate-400 uppercase">Gagal Hantar</p>
-        <p class="text-2xl font-extrabold text-rose-600 mt-1">${missedCount}</p>
-        <p class="text-[10px] text-slate-500 mt-0.5">Sekatan Aktif</p>
-      </div>
-      <div class="ios-card p-3.5 text-center">
-        <p class="text-[10px] font-bold text-slate-400 uppercase">Permohonan</p>
-        <p class="text-2xl font-extrabold text-amber-600 mt-1">${pendingLeaves}</p>
-        <p class="text-[10px] text-slate-500 mt-0.5">Baru / Pending</p>
+      <div>
+        <h3 class="text-xs font-extrabold text-emerald-900">Perlindungan Data & Saringan Pelayan Aktif</h3>
+        <p class="text-[11px] text-emerald-700 mt-0.5 leading-snug">
+          Semua kata laluan disulitkan (SHA-256) dan rekod hanya dipaparkan kepada pemilik ID DELIMa serta penjaga yang sah.
+        </p>
       </div>
     </div>
 
-    <div class="ios-card p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h3 class="text-sm font-extrabold text-slate-900">Akses Pantas Pengguna</h3>
-        <button onclick="syncFromGoogleSheet()" class="text-xs font-bold text-blue-600 flex items-center gap-1">
-          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Sync Sheet
-        </button>
-      </div>
-
+    <!-- Menu Akses Pantas -->
+    <div class="ios-card p-4 space-y-2">
+      <h3 class="text-sm font-extrabold text-slate-900">Pilih Peranan Pengguna</h3>
       <div class="divide-y divide-slate-100">
         <div onclick="switchTab('pelajar')" class="py-3 flex items-center justify-between cursor-pointer active:bg-slate-50 rounded-xl px-1">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center">
-              <i data-lucide="key-round" class="w-5 h-5"></i>
+              <i data-lucide="graduation-cap" class="w-5 h-5"></i>
             </div>
             <div>
-              <p class="text-xs font-extrabold text-slate-900">Pelajar (ID DELIMa)</p>
-              <p class="text-[11px] text-slate-500">Set kata laluan, jana QR & semak status</p>
+              <p class="text-xs font-extrabold text-slate-900">Pelajar Asrama</p>
+              <p class="text-[11px] text-slate-500">Semak profil sPENDAFTARAN, jana QR & status pulang</p>
             </div>
           </div>
-          <span class="text-xs font-bold bg-slate-100 text-blue-600 px-3 py-1.5 rounded-full">Buka</span>
+          <span class="text-xs font-bold bg-slate-100 text-blue-600 px-3 py-1.5 rounded-full">Masuk</span>
         </div>
 
         <div onclick="switchTab('penjaga')" class="py-3 flex items-center justify-between cursor-pointer active:bg-slate-50 rounded-xl px-1">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
-              <i data-lucide="scan-line" class="w-5 h-5"></i>
+              <i data-lucide="qr-code" class="w-5 h-5"></i>
             </div>
             <div>
               <p class="text-xs font-extrabold text-slate-900">Penjaga / Ibu Bapa</p>
-              <p class="text-[11px] text-slate-500">Pantau anak & mohon balik kampung</p>
+              <p class="text-[11px] text-slate-500">Imbas QR anak, pantau kehadiran & mohon pulang</p>
             </div>
           </div>
-          <span class="text-xs font-bold bg-slate-100 text-emerald-600 px-3 py-1.5 rounded-full">Buka</span>
+          <span class="text-xs font-bold bg-slate-100 text-emerald-600 px-3 py-1.5 rounded-full">Imbas</span>
         </div>
 
         <div onclick="switchTab('admin')" class="py-3 flex items-center justify-between cursor-pointer active:bg-slate-50 rounded-xl px-1">
@@ -318,8 +232,8 @@ function renderHome(container) {
               <i data-lucide="shield" class="w-5 h-5"></i>
             </div>
             <div>
-              <p class="text-xs font-extrabold text-slate-900">Guru & Warden Asrama</p>
-              <p class="text-[11px] text-slate-500">Luluskan permohonan & urus Google Sheet</p>
+              <p class="text-xs font-extrabold text-slate-900">Warden & Pentadbir</p>
+              <p class="text-[11px] text-slate-500">Semak dan sahkan permohonan balik kampung</p>
             </div>
           </div>
           <span class="text-xs font-bold bg-slate-100 text-amber-700 px-3 py-1.5 rounded-full">Admin</span>
@@ -334,11 +248,11 @@ function copyText(txt) {
   showToast(`Disalin: ${txt}`);
 }
 
-// ---------- PORTAL PELAJAR ----------
+// ==========================================
+// 5. PORTAL PELAJAR (PROFIL sPENDAFTARAN + QR)
+// ==========================================
 function renderPelajar(container) {
-  const student = state.students.find(s => s.email === state.loggedStudentEmail);
-
-  if (!student) {
+  if (!state.studentData) {
     container.innerHTML = `
       <div class="ios-card p-5 space-y-4">
         <div class="flex items-center gap-3">
@@ -347,29 +261,29 @@ function renderPelajar(container) {
           </div>
           <div>
             <h2 class="text-base font-extrabold text-slate-900">Log Masuk Pelajar</h2>
-            <p class="text-xs text-slate-500">Gunakan e-mel rasmi ID DELIMa anda</p>
+            <p class="text-xs text-slate-500">Gunakan ID DELIMa berdaftar dalam eHADIR</p>
           </div>
         </div>
 
         <div class="space-y-3">
           <div>
             <label class="text-xs font-bold text-slate-700 block mb-1">ID DELIMa (E-mel)</label>
-            <input id="login-email" type="email" placeholder="contoh: m-1029384@moe-dl.edu.my" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:outline-none focus:border-blue-600" />
+            <input id="login-email" type="email" placeholder="contoh: m-8xxxxxxx@moe-dl.edu.my" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:outline-none focus:border-blue-600" />
           </div>
 
           <div>
             <label class="text-xs font-bold text-slate-700 block mb-1">Kata Laluan</label>
             <input id="login-pass" type="password" placeholder="Masukkan kata laluan (atau set baharu)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:outline-none focus:border-blue-600" />
-            <p class="text-[10px] text-slate-400 mt-1">*Jika log masuk kali pertama, kata laluan akan terus disimpan ke Google Sheet.</p>
+            <p class="text-[10px] text-slate-400 mt-1">*Jika log masuk kali pertama, kata laluan ini akan disimpan terus dalam sPASSWORD.</p>
           </div>
 
-          <button onclick="handleStudentLogin()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md active:scale-98 transition">
+          <button id="btn-student-login" onclick="handleStudentLogin()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md active:scale-98 transition">
             Log Masuk / Set Kata Laluan
           </button>
 
           <div class="pt-1 text-center">
             <button onclick="openForgotPasswordModal()" class="text-xs font-bold text-blue-600 hover:underline">
-              Lupa kata laluan? Hantar kod set semula ke e-mel
+              Lupa kata laluan? Hantar kod OTP ke e-mel DELIMa
             </button>
           </div>
         </div>
@@ -378,16 +292,20 @@ function renderPelajar(container) {
     return;
   }
 
-  const studentLeaves = state.leaves.filter(l => l.studentEmail.toLowerCase() === student.email.toLowerCase());
-  const missed = hasMissedAttendance(student);
+  const { profile, attendance, leaves } = state.studentData;
+  const missed = hasMissedAttendance(attendance);
+  const rate = getAttendanceRate(attendance);
 
   container.innerHTML = `
+    <!-- Kad Utama Pelajar -->
     <div class="ios-card p-4 space-y-3">
       <div class="flex items-start justify-between">
         <div>
-          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">${student.tingkatan} • ${student.dorm}</span>
-          <h2 class="text-base font-extrabold text-slate-900 mt-1.5">${student.name}</h2>
-          <p class="text-xs text-slate-500">${student.email}</p>
+          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+            KELAS: ${profile.kelas} • DORM: ${profile.dorm}
+          </span>
+          <h2 class="text-base font-extrabold text-slate-900 mt-1.5">${profile.nama}</h2>
+          <p class="text-xs text-slate-500">${profile.email}</p>
         </div>
         <button onclick="logoutStudent()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl">Keluar</button>
       </div>
@@ -395,55 +313,80 @@ function renderPelajar(container) {
       <div class="p-3 rounded-2xl ${missed ? 'bg-rose-50 border border-rose-200' : 'bg-emerald-50 border border-emerald-200'} flex items-center justify-between">
         <div>
           <p class="text-[11px] font-extrabold ${missed ? 'text-rose-800' : 'text-emerald-800'}">
-            ${missed ? 'Amaran: Rekod Kehadiran Tidak Lengkap' : 'Status Kehadiran: Cemerlang'}
+            ${missed ? 'Amaran: Rekod Kehadiran Tidak Lengkap' : 'Status Kehadiran: Layak Balik Kampung'}
           </p>
           <p class="text-[10px] ${missed ? 'text-rose-600' : 'text-emerald-600'} mt-0.5">
-            ${missed ? 'Penjaga tidak dapat memohon balik kampung sehingga rekod lengkap.' : 'Penjaga layak memohon kebenaran balik kampung.'}
+            ${missed ? 'Penjaga tidak dapat memohon balik kampung selagi ada rekod gagal hantar.' : 'Penjaga boleh mengimbas QR di bawah untuk memohon balik kampung.'}
           </p>
         </div>
-        <span class="text-lg font-extrabold ${missed ? 'text-rose-700' : 'text-emerald-700'}">${getAttendanceRate(student)}%</span>
+        <span class="text-lg font-extrabold ${missed ? 'text-rose-700' : 'text-emerald-700'}">${rate}%</span>
       </div>
     </div>
 
+    <!-- Profil Pelajar dari sPENDAFTARAN -->
+    <div class="ios-card p-4 space-y-2.5">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-extrabold text-slate-900">Profil Pelajar (sPENDAFTARAN)</h3>
+        <button onclick="refreshStudentData()" class="text-xs font-bold text-blue-600 flex items-center gap-1">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Segar Semula
+        </button>
+      </div>
+      <div class="divide-y divide-slate-100 text-xs">
+        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">No. Kad Pengenalan</span>${formatProfileValue(profile.noIc)}</div>
+        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Jantina</span>${formatProfileValue(profile.jantina)}</div>
+        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Kelas</span>${formatProfileValue(profile.kelas)}</div>
+        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Dorm Asrama</span>${formatProfileValue(profile.dorm)}</div>
+        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">No. Tel Pelajar</span>${formatProfileValue(profile.noTelPelajar)}</div>
+        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Nama Penjaga</span>${formatProfileValue(profile.namaPenjaga1)}</div>
+        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">No. Tel Penjaga</span>${formatProfileValue(profile.noTelPenjaga1)}</div>
+        <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Hubungan</span>${formatProfileValue(profile.hubungan1)}</div>
+        <div class="py-2 flex flex-col gap-1"><span class="text-slate-500">Alamat Rumah</span>${formatProfileValue(profile.alamat)}</div>
+      </div>
+    </div>
+
+    <!-- Kod QR untuk Dikongsi Kepada Penjaga -->
     <div class="ios-card p-4 text-center space-y-3">
       <div>
         <h3 class="text-sm font-extrabold text-slate-900">Kod QR Akaun Pelajar</h3>
-        <p class="text-[11px] text-slate-500">Kongsikan kod QR ini kepada penjaga anda untuk memautkan akaun pemantauan.</p>
+        <p class="text-[11px] text-slate-500">Kongsikan kod QR ini kepada penjaga anda untuk memautkan pemantauan anak.</p>
       </div>
       <div id="student-qrcode" class="flex justify-center p-3 bg-white rounded-2xl border border-slate-200 w-fit mx-auto"></div>
-      <button onclick="copyText('${student.email}')" class="text-xs font-bold text-blue-600 bg-blue-50 px-4 py-2 rounded-xl inline-flex items-center gap-1.5">
+      <button onclick="copyText('${profile.email}')" class="text-xs font-bold text-blue-600 bg-blue-50 px-4 py-2 rounded-xl inline-flex items-center gap-1.5">
         <i data-lucide="share-2" class="w-3.5 h-3.5"></i> Salin ID DELIMa
       </button>
     </div>
 
+    <!-- Status Permohonan Balik Kampung -->
     <div class="ios-card p-4 space-y-3">
       <h3 class="text-sm font-extrabold text-slate-900">Status Permohonan Balik Kampung</h3>
-      ${studentLeaves.length === 0 ? `
+      ${(!leaves || leaves.length === 0) ? `
         <p class="text-xs text-slate-400 text-center py-3">Tiada permohonan balik kampung dibuat oleh penjaga setakat ini.</p>
-      ` : studentLeaves.map(l => `
+      ` : leaves.map(l => `
         <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
           <div class="flex items-center justify-between">
-            <span class="text-[10px] font-bold text-slate-400">${l.id}</span>
+            <span class="text-[10px] font-bold text-slate-400">Permohonan #${l.bil || '-'}</span>
             <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
               l.status === 'DILULUSKAN' ? 'bg-emerald-100 text-emerald-700' :
               l.status === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
             }">${l.status}</span>
           </div>
-          <p class="text-xs font-bold text-slate-800">Keluar: ${l.dateOut}</p>
-          <p class="text-xs font-bold text-slate-800">Masuk: ${l.dateIn}</p>
-          <p class="text-[11px] text-slate-500">Sebab: ${l.reason}</p>
+          <p class="text-xs font-bold text-slate-800">Tarikh Keluar: ${l.tarikhMohon}</p>
+          <p class="text-xs font-bold text-slate-800">Tarikh Pulang: ${l.tarikhPulang}</p>
         </div>
       `).join('')}
     </div>
 
+    <!-- Rekod Kehadiran Harian -->
     <div class="ios-card p-4 space-y-2.5">
       <h3 class="text-sm font-extrabold text-slate-900">Rekod Kehadiran (7-8 PG & 7-8 MLM)</h3>
-      ${student.attendance.map(a => `
+      ${(!attendance || attendance.length === 0) ? `
+        <p class="text-xs text-slate-400 text-center py-3">Tiada rekod kehadiran ditemui dalam sKEHADIRAN.</p>
+      ` : attendance.map(a => `
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between">
           <div>
             <p class="text-xs font-extrabold text-slate-800">${a.date}</p>
-            <p class="text-[11px] text-slate-500 mt-0.5">Pagi: <strong class="${(a.pagi || '').includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${a.pagi}</strong></p>
-            <p class="text-[11px] text-slate-500">Malam: <strong class="${(a.malam || '').includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${a.malam}</strong></p>
+            <p class="text-[11px] text-slate-500 mt-0.5">Pagi (7–8 PG): <strong class="${(a.pagi || '').includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${a.pagi}</strong></p>
+            <p class="text-[11px] text-slate-500">Malam (7–8 MLM): <strong class="${(a.malam || '').includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${a.malam}</strong></p>
           </div>
           <span class="text-[10px] font-extrabold px-2 py-1 rounded-lg ${a.status === 'LENGKAP' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
             ${a.status}
@@ -458,7 +401,7 @@ function renderPelajar(container) {
     if (qrBox) {
       qrBox.innerHTML = "";
       new QRCode(qrBox, {
-        text: JSON.stringify({ app: "e-Asrama", email: student.email }),
+        text: JSON.stringify({ app: "e-Asrama", email: profile.email }),
         width: 150,
         height: 150,
         colorDark: "#0F172A",
@@ -470,40 +413,55 @@ function renderPelajar(container) {
 
 async function handleStudentLogin() {
   const email = document.getElementById('login-email').value.trim().toLowerCase();
-  const pass = document.getElementById('login-pass').value.trim();
+  const password = document.getElementById('login-pass').value.trim();
 
-  if (!email || !pass) {
+  if (!email || !password) {
     showToast("Sila masukkan ID DELIMa dan kata laluan.");
     return;
   }
 
-  const student = state.students.find(s => s.email.toLowerCase() === email);
-  if (!student) {
-    showToast("ID DELIMa tidak ditemui dalam rekod asrama.");
-    return;
-  }
+  const btn = document.getElementById('btn-student-login');
+  btn.disabled = true;
+  btn.textContent = "Menyemak Pangkalan Data...";
 
-  if (!student.password) {
-    student.password = pass;
-    saveLocalCache();
-    await postToGoogleSheet({ action: 'setPassword', email: student.email, password: pass });
-    state.loggedStudentEmail = student.email;
-    sessionStorage.setItem('easrama_student_email', student.email);
-    showToast("Kata laluan baharu berjaya ditetapkan!");
-    renderCurrentTab();
-  } else if (String(student.password) === pass) {
-    state.loggedStudentEmail = student.email;
-    sessionStorage.setItem('easrama_student_email', student.email);
+  const res = await callApi({ action: 'studentLogin', email, password });
+
+  btn.disabled = false;
+  btn.textContent = "Log Masuk / Set Kata Laluan";
+
+  if (res.status === 'success') {
+    state.studentData = {
+      profile: res.profile,
+      attendance: res.attendance,
+      leaves: res.leaves
+    };
+    sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
     showToast("Log masuk berjaya!");
     renderCurrentTab();
   } else {
-    showToast("Kata laluan salah. Tekan 'Lupa kata laluan' jika perlu.");
+    showToast(res.message || "Gagal log masuk.");
+  }
+}
+
+async function refreshStudentData() {
+  if (!state.studentData) return;
+  showToast("Mengemas kini data dari eHADIR...");
+  const res = await callApi({ action: 'guardianAccess', email: state.studentData.profile.email });
+  if (res.status === 'success') {
+    state.studentData = {
+      profile: res.profile,
+      attendance: res.attendance,
+      leaves: res.leaves
+    };
+    sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
+    renderCurrentTab();
+    showToast("Data berjaya dikemas kini.");
   }
 }
 
 function logoutStudent() {
-  state.loggedStudentEmail = null;
-  sessionStorage.removeItem('easrama_student_email');
+  state.studentData = null;
+  sessionStorage.removeItem('easrama_student_data');
   renderCurrentTab();
 }
 
@@ -514,68 +472,76 @@ function openForgotPasswordModal() {
         <h3 class="text-base font-extrabold text-slate-900">Set Semula Kata Laluan</h3>
         <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
-      <p class="text-xs text-slate-600">Masukkan e-mel ID DELIMa anda. Kod pengesahan set semula kata laluan akan dihantar ke e-mel tersebut.</p>
+      <p class="text-xs text-slate-600">Masukkan e-mel ID DELIMa anda. Kod pengesahan (OTP) 6-digit akan dihantar terus ke peti masuk e-mel DELIMa anda.</p>
       <input id="reset-email" type="email" placeholder="m-xxxxxxx@moe-dl.edu.my" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
-      <button onclick="sendResetEmail()" class="w-full py-2.5 bg-blue-600 text-white font-bold text-xs rounded-xl">Hantar Kod ke E-mel DELIMa</button>
+      <button id="btn-send-otp" onclick="sendResetEmail()" class="w-full py-2.5 bg-blue-600 text-white font-bold text-xs rounded-xl">Hantar Kod OTP ke E-mel DELIMa</button>
     </div>
   `);
 }
 
 async function sendResetEmail() {
   const email = document.getElementById('reset-email').value.trim().toLowerCase();
-  const student = state.students.find(s => s.email.toLowerCase() === email);
-  if (!student) {
-    showToast("E-mel DELIMa tidak dijumpai.");
+  if (!email) {
+    showToast("Sila masukkan e-mel ID DELIMa.");
     return;
   }
-  const otp = String(Math.floor(100000 + Math.random() * 900000));
-  await postToGoogleSheet({ action: 'sendResetOtp', email: student.email, name: student.name, otp });
+  const btn = document.getElementById('btn-send-otp');
+  btn.disabled = true;
+  btn.textContent = "Menghantar e-mel...";
+
+  const res = await callApi({ action: 'sendResetOtp', email });
+  if (res.status !== 'success') {
+    btn.disabled = false;
+    btn.textContent = "Hantar Kod OTP ke E-mel DELIMa";
+    showToast(res.message || "Gagal menghantar e-mel.");
+    return;
+  }
 
   openModal(`
     <div class="space-y-3">
       <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
-        <strong>E-mel Dihantar!</strong> Sila semak peti masuk <strong>${student.email}</strong>.<br>
-        ${!state.apiUrl ? `<span class="text-[10px] text-emerald-600">(Mod Demo Kod OTP: <strong>${otp}</strong>)</span>` : ''}
+        <strong>E-mel Dihantar!</strong> Sila semak peti masuk <strong>${email}</strong> untuk mendapatkan kod OTP 6-digit.
       </div>
       <div>
-        <label class="text-xs font-bold text-slate-700 block mb-1">Masukkan Kod OTP</label>
-        <input id="reset-otp" type="text" placeholder="6 digit kod dari e-mel" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
+        <label class="text-xs font-bold text-slate-700 block mb-1">Kod OTP (Dari E-mel)</label>
+        <input id="reset-otp" type="text" placeholder="Masukkan 6 digit kod OTP" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
       </div>
       <div>
         <label class="text-xs font-bold text-slate-700 block mb-1">Kata Laluan Baharu</label>
         <input id="reset-new-pass" type="password" placeholder="Masukkan kata laluan baharu" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
       </div>
-      <button onclick="confirmResetPassword('${student.email}', '${otp}')" class="w-full py-2.5 bg-slate-900 text-white font-bold text-xs rounded-xl">Simpan Kata Laluan Baharu</button>
+      <button id="btn-confirm-reset" onclick="confirmResetPassword('${email}')" class="w-full py-2.5 bg-slate-900 text-white font-bold text-xs rounded-xl">Simpan Kata Laluan Baharu</button>
     </div>
   `);
 }
 
-async function confirmResetPassword(email, expectedOtp) {
-  const enteredOtp = document.getElementById('reset-otp').value.trim();
-  const newPass = document.getElementById('reset-new-pass').value.trim();
-  if (enteredOtp !== expectedOtp) {
-    showToast("Kod OTP tidak sah.");
+async function confirmResetPassword(email) {
+  const otp = document.getElementById('reset-otp').value.trim();
+  const newPassword = document.getElementById('reset-new-pass').value.trim();
+  if (!otp || !newPassword) {
+    showToast("Sila lengkapkan kod OTP dan kata laluan baharu.");
     return;
   }
-  if (!newPass) {
-    showToast("Sila masukkan kata laluan baharu.");
-    return;
-  }
-  const student = state.students.find(s => s.email === email);
-  if (student) {
-    student.password = newPass;
-    saveLocalCache();
-    await postToGoogleSheet({ action: 'setPassword', email: student.email, password: newPass });
+  const btn = document.getElementById('btn-confirm-reset');
+  btn.disabled = true;
+  btn.textContent = "Menyimpan...";
+
+  const res = await callApi({ action: 'resetPassword', email, otp, newPassword });
+  if (res.status === 'success') {
     closeModal();
     showToast("Kata laluan baharu berjaya disimpan! Sila log masuk.");
+  } else {
+    btn.disabled = false;
+    btn.textContent = "Simpan Kata Laluan Baharu";
+    showToast(res.message || "Gagal menetapkan semula kata laluan.");
   }
 }
 
-// ---------- PORTAL PENJAGA ----------
+// ==========================================
+// 6. PORTAL PENJAGA (IMBAS QR & BALIK KAMPUNG)
+// ==========================================
 function renderPenjaga(container) {
-  const child = state.students.find(s => s.email === state.linkedGuardianEmail);
-
-  if (!child) {
+  if (!state.guardianChildData) {
     container.innerHTML = `
       <div class="ios-card p-5 space-y-4 text-center">
         <div class="w-14 h-14 rounded-3xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
@@ -595,33 +561,40 @@ function renderPenjaga(container) {
 
         <div class="relative py-2">
           <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-slate-200"></div></div>
-          <div class="relative flex justify-center"><span class="bg-white px-2 text-[10px] font-bold text-slate-400 uppercase">Atau masukkan ID QR secara manual</span></div>
+          <div class="relative flex justify-center"><span class="bg-white px-2 text-[10px] font-bold text-slate-400 uppercase">Atau masukkan ID DELIMa anak</span></div>
         </div>
 
         <div class="flex gap-2">
           <input id="manual-qr-email" type="email" placeholder="ID DELIMa anak (m-xxxx@moe-dl.edu.my)" class="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 text-xs" />
-          <button onclick="linkChildByEmail()" class="bg-slate-900 text-white text-xs font-bold px-4 rounded-xl">Paut</button>
+          <button id="btn-link-manual" onclick="linkChildByEmail()" class="bg-slate-900 text-white text-xs font-bold px-4 rounded-xl">Paut</button>
         </div>
       </div>
     `;
     return;
   }
 
-  const missed = hasMissedAttendance(child);
-  const childLeaves = state.leaves.filter(l => l.studentEmail.toLowerCase() === child.email.toLowerCase());
+  const { profile, attendance, leaves } = state.guardianChildData;
+  const missed = hasMissedAttendance(attendance);
+  const rate = getAttendanceRate(attendance);
 
   container.innerHTML = `
     <div class="ios-card p-4 space-y-3">
       <div class="flex items-start justify-between">
         <div>
           <span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">ANAK DIPAUTKAN</span>
-          <h2 class="text-base font-extrabold text-slate-900 mt-1">${child.name}</h2>
-          <p class="text-xs text-slate-500">${child.tingkatan} • ${child.dorm}</p>
-          <p class="text-[11px] text-slate-400 mt-0.5">${child.email}</p>
+          <h2 class="text-base font-extrabold text-slate-900 mt-1">${profile.nama}</h2>
+          <p class="text-xs text-slate-500">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">${profile.email}</p>
         </div>
-        <button onclick="unlinkGuardianChild()" class="text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-1.5 rounded-xl">Tukar Anak</button>
+        <div class="flex flex-col gap-1.5 items-end">
+          <button onclick="unlinkGuardianChild()" class="text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-1.5 rounded-xl">Tukar Anak</button>
+          <button onclick="refreshGuardianData()" class="text-[11px] font-bold text-blue-600 flex items-center gap-1">
+            <i data-lucide="refresh-cw" class="w-3 h-3"></i> Kemas Kini
+          </button>
+        </div>
       </div>
 
+      <!-- SYARAT UTAMA: JIKA GAGAL HANTAR KEHADIRAN, BUTTON BALIK KAMPUNG TIDAK DIPAPARKAN -->
       ${missed ? `
         <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
           <div class="flex items-center gap-2 text-rose-700">
@@ -638,7 +611,7 @@ function renderPenjaga(container) {
             <span class="text-xs font-extrabold text-emerald-800 flex items-center gap-1.5">
               <i data-lucide="check-circle-2" class="w-4 h-4"></i> Rekod Kehadiran Penuh
             </span>
-            <span class="text-xs font-extrabold text-emerald-700">${getAttendanceRate(child)}%</span>
+            <span class="text-xs font-extrabold text-emerald-700">${rate}%</span>
           </div>
           <button onclick="openLeaveRequestModal()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
             <i data-lucide="file-plus-2" class="w-4 h-4"></i>
@@ -648,9 +621,12 @@ function renderPenjaga(container) {
       `}
     </div>
 
+    <!-- Pemantauan Kehadiran Harian Anak -->
     <div class="ios-card p-4 space-y-2.5">
       <h3 class="text-sm font-extrabold text-slate-900">Pemantauan Kehadiran Harian Anak</h3>
-      ${child.attendance.map(a => `
+      ${(!attendance || attendance.length === 0) ? `
+        <p class="text-xs text-slate-400 text-center py-3">Tiada rekod kehadiran harian dijumpai.</p>
+      ` : attendance.map(a => `
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between">
           <div>
             <p class="text-xs font-extrabold text-slate-800">${a.date}</p>
@@ -664,22 +640,22 @@ function renderPenjaga(container) {
       `).join('')}
     </div>
 
+    <!-- Rekod Permohonan Balik Kampung Anak -->
     <div class="ios-card p-4 space-y-2.5">
       <h3 class="text-sm font-extrabold text-slate-900">Rekod Permohonan Balik Kampung</h3>
-      ${childLeaves.length === 0 ? `
+      ${(!leaves || leaves.length === 0) ? `
         <p class="text-xs text-slate-400 text-center py-2">Tiada permohonan direkodkan.</p>
-      ` : childLeaves.map(l => `
+      ` : leaves.map(l => `
         <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
           <div class="flex items-center justify-between">
-            <span class="text-[10px] font-bold text-slate-400">${l.id}</span>
+            <span class="text-[10px] font-bold text-slate-400">Permohonan #${l.bil || '-'}</span>
             <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
               l.status === 'DILULUSKAN' ? 'bg-emerald-100 text-emerald-700' :
               l.status === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
             }">${l.status}</span>
           </div>
-          <p class="text-xs font-bold text-slate-800">Tarikh Keluar: ${l.dateOut}</p>
-          <p class="text-xs font-bold text-slate-800">Tarikh Pulang: ${l.dateIn}</p>
-          <p class="text-[11px] text-slate-500">Tujuan: ${l.reason}</p>
+          <p class="text-xs font-bold text-slate-800">Tarikh Mohon / Keluar: ${l.tarikhMohon}</p>
+          <p class="text-xs font-bold text-slate-800">Tarikh Pulang: ${l.tarikhPulang}</p>
         </div>
       `).join('')}
     </div>
@@ -718,7 +694,7 @@ function startQrScanner() {
         }
       }
     ).catch(() => {
-      showToast("Kamera tidak dapat diakses. Sila gunakan input manual.");
+      showToast("Kamera tidak dapat diakses. Sila gunakan input ID DELIMa di bawah.");
       closeModal();
     });
   }, 200);
@@ -729,54 +705,61 @@ function linkChildByEmail() {
   linkChildWithEmailValue(email);
 }
 
-function linkChildWithEmailValue(email) {
-  const child = state.students.find(s => s.email.toLowerCase() === email.toLowerCase());
-  if (!child) {
-    showToast("Maklumat pelajar tidak dijumpai.");
+async function linkChildWithEmailValue(email) {
+  if (!email) {
+    showToast("Sila masukkan ID DELIMa pelajar.");
     return;
   }
-  state.linkedGuardianEmail = child.email;
-  localStorage.setItem('easrama_guardian_child', child.email);
-  showToast(`Berjaya dipautkan dengan ${child.name}`);
-  renderCurrentTab();
+  showToast("Menyemak maklumat pelajar...");
+  const res = await callApi({ action: 'guardianAccess', email });
+  if (res.status === 'success') {
+    state.guardianChildData = {
+      profile: res.profile,
+      attendance: res.attendance,
+      leaves: res.leaves
+    };
+    localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
+    showToast(`Berjaya dipautkan dengan ${res.profile.nama}`);
+    renderCurrentTab();
+  } else {
+    showToast(res.message || "Maklumat pelajar tidak dijumpai.");
+  }
+}
+
+async function refreshGuardianData() {
+  if (!state.guardianChildData) return;
+  await linkChildWithEmailValue(state.guardianChildData.profile.email);
 }
 
 function unlinkGuardianChild() {
-  state.linkedGuardianEmail = null;
-  localStorage.removeItem('easrama_guardian_child');
+  state.guardianChildData = null;
+  localStorage.removeItem('easrama_guardian_data');
   renderCurrentTab();
 }
 
 function openLeaveRequestModal() {
+  const { profile } = state.guardianChildData;
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-extrabold text-slate-900">Borang Balik Kampung</h3>
         <button onclick="closeModal()" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
+      <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-0.5">
+        <p class="font-extrabold text-slate-900">${profile.nama}</p>
+        <p class="text-slate-500">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
+      </div>
       <div class="space-y-2.5">
         <div>
-          <label class="text-xs font-bold text-slate-700 block mb-1">Nama Penjaga</label>
-          <input id="leave-guardian" type="text" placeholder="Nama penuh ibu / bapa / penjaga" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          <label class="text-xs font-bold text-slate-700 block mb-1">Tarikh & Masa Mohon / Keluar Asrama</label>
+          <input id="leave-mohon" type="text" placeholder="Cth: 11/12/2026 (3:00 Petang)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
         </div>
         <div>
-          <label class="text-xs font-bold text-slate-700 block mb-1">No. Telefon Penjaga</label>
-          <input id="leave-phone" type="tel" placeholder="01X-XXXXXXX" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          <label class="text-xs font-bold text-slate-700 block mb-1">Tarikh & Masa Pulang ke Asrama</label>
+          <input id="leave-pulang" type="text" placeholder="Cth: 13/12/2026 (6:00 Petang)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
         </div>
-        <div>
-          <label class="text-xs font-bold text-slate-700 block mb-1">Tarikh & Masa Keluar Asrama</label>
-          <input id="leave-out" type="text" placeholder="Cth: 12 Dis 2026, 3:00 Petang" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-        </div>
-        <div>
-          <label class="text-xs font-bold text-slate-700 block mb-1">Tarikh & Masa Kembali ke Asrama</label>
-          <input id="leave-in" type="text" placeholder="Cth: 14 Dis 2026, 6:00 Petang" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-        </div>
-        <div>
-          <label class="text-xs font-bold text-slate-700 block mb-1">Sebab / Tujuan Balik Kampung</label>
-          <textarea id="leave-reason" rows="2" placeholder="Nyatakan sebab permohonan" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"></textarea>
-        </div>
-        <button onclick="submitLeaveRequest()" class="w-full py-3 bg-blue-600 text-white font-extrabold text-xs rounded-xl shadow">
-          Hantar Permohonan kepada Warden
+        <button id="btn-submit-leave" onclick="submitLeaveRequest()" class="w-full py-3 bg-blue-600 text-white font-extrabold text-xs rounded-xl shadow">
+          Hantar Permohonan ke sPERMOHONAN BALIK KAMPUNG
         </button>
       </div>
     </div>
@@ -784,112 +767,108 @@ function openLeaveRequestModal() {
 }
 
 async function submitLeaveRequest() {
-  const child = state.students.find(s => s.email === state.linkedGuardianEmail);
-  if (!child || hasMissedAttendance(child)) {
-    showToast("Permohonan ditolak: Pelajar mempunyai rekod gagal hantar kehadiran.");
+  const { profile } = state.guardianChildData;
+  const tarikhMohon = document.getElementById('leave-mohon').value.trim();
+  const tarikhPulang = document.getElementById('leave-pulang').value.trim();
+
+  if (!tarikhMohon || !tarikhPulang) {
+    showToast("Sila isi tarikh mohon dan tarikh pulang.");
+    return;
+  }
+
+  const btn = document.getElementById('btn-submit-leave');
+  btn.disabled = true;
+  btn.textContent = "Menghantar permohonan...";
+
+  const res = await callApi({
+    action: 'submitLeave',
+    email: profile.email,
+    tarikhMohon,
+    tarikhPulang
+  });
+
+  if (res.status === 'success') {
     closeModal();
-    return;
+    showToast("Permohonan balik kampung berjaya direkodkan!");
+    await refreshGuardianData();
+  } else {
+    btn.disabled = false;
+    btn.textContent = "Hantar Permohonan ke sPERMOHONAN BALIK KAMPUNG";
+    showToast(res.message || "Gagal menghantar permohonan.");
   }
-
-  const guardianName = document.getElementById('leave-guardian').value.trim();
-  const guardianPhone = document.getElementById('leave-phone').value.trim();
-  const dateOut = document.getElementById('leave-out').value.trim();
-  const dateIn = document.getElementById('leave-in').value.trim();
-  const reason = document.getElementById('leave-reason').value.trim();
-
-  if (!guardianName || !dateOut || !dateIn || !reason) {
-    showToast("Sila lengkapkan semua maklumat permohonan.");
-    return;
-  }
-
-  const newLeave = {
-    id: `BK-${Date.now().toString().slice(-6)}`,
-    studentEmail: child.email,
-    studentName: child.name,
-    dorm: child.dorm,
-    guardianName,
-    guardianPhone: guardianPhone || "-",
-    dateOut,
-    dateIn,
-    reason,
-    status: "MENUNGGU KELULUSAN"
-  };
-
-  state.leaves.unshift(newLeave);
-  saveLocalCache();
-  await postToGoogleSheet({ action: 'addLeave', leave: newLeave });
-
-  closeModal();
-  showToast("Permohonan balik kampung berjaya dihantar!");
-  renderCurrentTab();
 }
 
-// ---------- ANALITIK DELIMA ----------
+// ==========================================
+// 7. TAB REKOD HARIAN (UNTUK PENGGUNA LOG MASUK)
+// ==========================================
 function renderAnalitik(container) {
+  const activeRecord = state.studentData || state.guardianChildData;
+  if (!activeRecord) {
+    container.innerHTML = `
+      <div class="ios-card p-5 text-center space-y-3">
+        <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto">
+          <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+        </div>
+        <h3 class="text-sm font-extrabold text-slate-900">Analitik Kehadiran Terkawal</h3>
+        <p class="text-xs text-slate-500 leading-relaxed">
+          Demi keselamatan privasi pelajar, analitik kehadiran harian hanya dipaparkan selepas pelajar log masuk atau penjaga mengimbas Kod QR anak mereka.
+        </p>
+        <div class="flex gap-2 justify-center pt-1">
+          <button onclick="switchTab('pelajar')" class="bg-blue-600 text-white text-xs font-bold px-4 py-2 rounded-xl">Log Masuk Pelajar</button>
+          <button onclick="switchTab('penjaga')" class="bg-emerald-600 text-white text-xs font-bold px-4 py-2 rounded-xl">Portal Penjaga</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const { profile, attendance } = activeRecord;
+  const rate = getAttendanceRate(attendance);
+  const missed = hasMissedAttendance(attendance);
+
   container.innerHTML = `
     <div class="ios-card p-4 space-y-3">
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-base font-extrabold text-slate-900">Analitik ID DELIMa</h2>
-          <p class="text-xs text-slate-500">Tapisan data sesi 7–8 Pagi & 7–8 Malam</p>
+          <h2 class="text-base font-extrabold text-slate-900">Analitik Kehadiran DELIMa</h2>
+          <p class="text-xs text-slate-500">${profile.nama} (${profile.kelas})</p>
         </div>
-        <button onclick="syncFromGoogleSheet()" class="bg-blue-50 text-blue-600 text-xs font-bold px-3 py-1.5 rounded-xl flex items-center gap-1">
-          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Sync
-        </button>
+        <span class="text-sm font-extrabold px-3 py-1 rounded-xl ${missed ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">
+          ${rate}%
+        </span>
       </div>
 
-      <input id="analytic-search" oninput="filterAnalyticList()" type="text" placeholder="Cari nama atau e-mel ID DELIMa..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
-
-      <div id="analytic-list" class="space-y-2.5 pt-1">
-        ${renderAnalyticCards(state.students)}
+      <div class="space-y-2 pt-1">
+        ${attendance.map(a => `
+          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-slate-800">${a.date}</span>
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${a.status === 'LENGKAP' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                ${a.status}
+              </span>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-[11px]">
+              <div class="bg-white p-2 rounded-xl">
+                <span class="text-slate-400 block text-[10px]">Sesi Pagi (7-8 PG)</span>
+                <strong class="${a.pagi.includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${a.pagi}</strong>
+              </div>
+              <div class="bg-white p-2 rounded-xl">
+                <span class="text-slate-400 block text-[10px]">Sesi Malam (7-8 MLM)</span>
+                <strong class="${a.malam.includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${a.malam}</strong>
+              </div>
+            </div>
+          </div>
+        `).join('')}
       </div>
     </div>
   `;
 }
 
-function renderAnalyticCards(list) {
-  return list.map(s => {
-    const rate = getAttendanceRate(s);
-    const missed = hasMissedAttendance(s);
-    const latest = (s.attendance && s.attendance[0]) || { date: '-', pagi: '-', malam: '-' };
-    return `
-      <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-        <div class="flex items-start justify-between">
-          <div>
-            <p class="text-xs font-extrabold text-slate-900">${s.name}</p>
-            <p class="text-[11px] text-blue-600 font-semibold">${s.email}</p>
-            <p class="text-[10px] text-slate-500">${s.tingkatan} • ${s.dorm}</p>
-          </div>
-          <span class="text-xs font-extrabold px-2.5 py-1 rounded-xl ${missed ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">
-            ${rate}%
-          </span>
-        </div>
-        <div class="grid grid-cols-2 gap-2 text-[11px] pt-1 border-t border-slate-200/70">
-          <div class="bg-white p-2 rounded-xl">
-            <span class="text-slate-400 block text-[10px]">Sesi Pagi (${latest.date})</span>
-            <strong class="${(latest.pagi || '').includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${latest.pagi}</strong>
-          </div>
-          <div class="bg-white p-2 rounded-xl">
-            <span class="text-slate-400 block text-[10px]">Sesi Malam (${latest.date})</span>
-            <strong class="${(latest.malam || '').includes('GAGAL') ? 'text-rose-600' : 'text-emerald-600'}">${latest.malam}</strong>
-          </div>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-function filterAnalyticList() {
-  const q = document.getElementById('analytic-search').value.toLowerCase();
-  const filtered = state.students.filter(s =>
-    s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q)
-  );
-  document.getElementById('analytic-list').innerHTML = renderAnalyticCards(filtered);
-}
-
-// ---------- PANEL ADMIN (PASSWORD: 123) ----------
+// ==========================================
+// 8. PANEL ADMIN / WARDEN (SAHKAN DI SERVER)
+// ==========================================
 function renderAdmin(container) {
-  if (!state.isAdminLoggedIn) {
+  if (!state.adminPass) {
     container.innerHTML = `
       <div class="ios-card p-5 space-y-4 text-center">
         <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
@@ -897,10 +876,10 @@ function renderAdmin(container) {
         </div>
         <div>
           <h2 class="text-base font-extrabold text-slate-900">Panel Warden & Admin</h2>
-          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk mengurus permohonan balik kampung dan integrasi Google Sheet.</p>
+          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menyemak dan meluluskan permohonan balik kampung dalam tab sPERMOHONAN BALIK KAMPUNG.</p>
         </div>
         <input id="admin-pass-input" type="password" placeholder="Kata laluan Admin" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-center font-bold" />
-        <button onclick="loginAdmin()" class="w-full py-3 bg-slate-900 text-white font-extrabold text-xs rounded-xl shadow">
+        <button id="btn-admin-login" onclick="loginAdmin()" class="w-full py-3 bg-slate-900 text-white font-extrabold text-xs rounded-xl shadow">
           Buka Panel Admin
         </button>
       </div>
@@ -912,90 +891,108 @@ function renderAdmin(container) {
     <div class="ios-card p-4 flex items-center justify-between">
       <div>
         <h2 class="text-base font-extrabold text-slate-900">Panel Kawalan Warden</h2>
-        <p class="text-xs text-slate-500">Pengesahan Balik Kampung & Google Sheet API</p>
+        <p class="text-xs text-slate-500">Tab: sPERMOHONAN BALIK KAMPUNG</p>
       </div>
-      <button onclick="logoutAdmin()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl">Kunci</button>
+      <div class="flex gap-2">
+        <button onclick="loadAdminLeaves()" class="text-xs font-bold text-blue-600 bg-blue-50 px-3 py-1.5 rounded-xl">Refresh</button>
+        <button onclick="logoutAdmin()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl">Kunci</button>
+      </div>
     </div>
 
     <div class="ios-card p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h3 class="text-sm font-extrabold text-slate-900">Permohonan Balik Kampung (${state.leaves.length})</h3>
-        <button onclick="syncFromGoogleSheet()" class="text-xs font-bold text-blue-600">Muat Semula</button>
-      </div>
-      ${state.leaves.length === 0 ? `
-        <p class="text-xs text-slate-400 text-center py-3">Tiada permohonan balik kampung.</p>
-      ` : state.leaves.map((l, idx) => `
+      <h3 class="text-sm font-extrabold text-slate-900">Senarai Permohonan (${state.adminLeaves.length})</h3>
+      ${state.adminLeaves.length === 0 ? `
+        <p class="text-xs text-slate-400 text-center py-4">Tiada permohonan balik kampung dalam rekod.</p>
+      ` : state.adminLeaves.map(l => `
         <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-[10px] font-extrabold text-blue-600">${l.id} • ${l.dorm}</span>
+            <span class="text-[10px] font-extrabold text-blue-600">BIL #${l.bil} • ${l.kelas} • ${l.dorm}</span>
             <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
               l.status === 'DILULUSKAN' ? 'bg-emerald-100 text-emerald-700' :
               l.status === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
             }">${l.status}</span>
           </div>
           <div>
-            <p class="text-xs font-extrabold text-slate-900">${l.studentName}</p>
-            <p class="text-[11px] text-slate-500">Penjaga: ${l.guardianName} (${l.guardianPhone})</p>
+            <p class="text-xs font-extrabold text-slate-900">${l.nama}</p>
+            <p class="text-[11px] text-slate-500">${l.email}</p>
           </div>
           <div class="text-[11px] text-slate-700 bg-white p-2.5 rounded-xl border border-slate-200/60 space-y-0.5">
-            <p><strong>Keluar:</strong> ${l.dateOut}</p>
-            <p><strong>Pulang:</strong> ${l.dateIn}</p>
-            <p><strong>Sebab:</strong> ${l.reason}</p>
+            <p><strong>Tarikh Mohon / Keluar:</strong> ${l.tarikhMohon}</p>
+            <p><strong>Tarikh Pulang:</strong> ${l.tarikhPulang}</p>
           </div>
           <div class="grid grid-cols-2 gap-2 pt-1">
-            <button onclick="updateLeaveStatus(${idx}, 'DILULUSKAN')" class="py-2 bg-emerald-600 text-white text-xs font-bold rounded-xl active:scale-95">
+            <button onclick="updateLeaveStatus(${l.rowNumber}, 'DILULUSKAN')" class="py-2 bg-emerald-600 text-white text-xs font-bold rounded-xl active:scale-95">
               Luluskan
             </button>
-            <button onclick="updateLeaveStatus(${idx}, 'DITOLAK')" class="py-2 bg-rose-600 text-white text-xs font-bold rounded-xl active:scale-95">
+            <button onclick="updateLeaveStatus(${l.rowNumber}, 'DITOLAK')" class="py-2 bg-rose-600 text-white text-xs font-bold rounded-xl active:scale-95">
               Tolak
             </button>
           </div>
         </div>
       `).join('')}
     </div>
-
-    <div class="ios-card p-4 space-y-3">
-      <h3 class="text-sm font-extrabold text-slate-900">Sambungan Google Apps Script (Sheet)</h3>
-      <p class="text-[11px] text-slate-500 leading-relaxed">
-        Tampal pautan <strong>Web App URL</strong> daripada Google Apps Script anda untuk menyegerak kehadiran AppSheet, kata laluan pelajar, dan permohonan balik kampung secara 2-hala:
-      </p>
-      <input id="api-url-input" type="url" value="${state.apiUrl}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs" />
-      <button onclick="saveApiUrl()" class="w-full py-2.5 bg-blue-600 text-white font-bold text-xs rounded-xl">Simpan & Segerak Data</button>
-    </div>
   `;
 }
 
-function loginAdmin() {
+async function loginAdmin() {
   const pass = document.getElementById('admin-pass-input').value.trim();
-  if (pass === '123') {
-    state.isAdminLoggedIn = true;
-    sessionStorage.setItem('easrama_admin', 'true');
+  if (!pass) {
+    showToast("Sila masukkan kata laluan Admin.");
+    return;
+  }
+
+  const btn = document.getElementById('btn-admin-login');
+  btn.disabled = true;
+  btn.textContent = "Mengesahkan...";
+
+  const res = await callApi({ action: 'adminGetLeaves', adminPass: pass });
+
+  btn.disabled = false;
+  btn.textContent = "Buka Panel Admin";
+
+  if (res.status === 'success') {
+    state.adminPass = pass;
+    state.adminLeaves = res.leaves || [];
+    sessionStorage.setItem('easrama_admin_pass', pass);
     showToast("Log masuk Admin berjaya.");
     renderCurrentTab();
   } else {
-    showToast("Kata laluan Admin salah!");
+    showToast(res.message || "Kata laluan Admin salah!");
+  }
+}
+
+async function loadAdminLeaves() {
+  if (!state.adminPass) return;
+  showToast("Memuatkan permohonan terkini...");
+  const res = await callApi({ action: 'adminGetLeaves', adminPass: state.adminPass });
+  if (res.status === 'success') {
+    state.adminLeaves = res.leaves || [];
+    renderCurrentTab();
+    showToast("Senarai dikemas kini.");
   }
 }
 
 function logoutAdmin() {
-  state.isAdminLoggedIn = false;
-  sessionStorage.removeItem('easrama_admin');
+  state.adminPass = null;
+  state.adminLeaves = [];
+  sessionStorage.removeItem('easrama_admin_pass');
   renderCurrentTab();
 }
 
-async function updateLeaveStatus(index, newStatus) {
-  const leave = state.leaves[index];
-  leave.status = newStatus;
-  saveLocalCache();
-  await postToGoogleSheet({ action: 'updateLeaveStatus', id: leave.id, status: newStatus });
-  showToast(`Status dikemas kini kepada: ${newStatus}`);
-  renderCurrentTab();
-}
-
-function saveApiUrl() {
-  state.apiUrl = document.getElementById('api-url-input').value.trim();
-  saveLocalCache();
-  syncFromGoogleSheet();
+async function updateLeaveStatus(rowNumber, newStatus) {
+  showToast("Menyimpan pengesahan...");
+  const res = await callApi({
+    action: 'adminUpdateLeave',
+    adminPass: state.adminPass,
+    rowNumber,
+    newStatus
+  });
+  if (res.status === 'success') {
+    showToast(`Status dikemas kini kepada: ${newStatus}`);
+    await loadAdminLeaves();
+  } else {
+    showToast(res.message || "Gagal mengemas kini status.");
+  }
 }
 
 // Mulakan Aplikasi
