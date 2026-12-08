@@ -92,6 +92,7 @@ let state = {
     requiredDays: 3,
     leaveEnabled: true
   },
+  announcements: JSON.parse(localStorage.getItem('easrama_announcements')) || [],
   pendingLogoBase64: null,
   studentData: JSON.parse(sessionStorage.getItem('easrama_student_data')) || null,
   guardianChildData: JSON.parse(localStorage.getItem('easrama_guardian_data')) || null,
@@ -99,7 +100,7 @@ let state = {
   analitikEndDate: '',
   adminPass: sessionStorage.getItem('easrama_admin_pass') || null,
   adminLeaves: JSON.parse(sessionStorage.getItem('easrama_admin_leaves')) || [],
-  adminLeaveFilter: 'PENDING', // 'PENDING' | 'APPROVED' | 'ALL'
+  adminLeaveFilter: 'PENDING',
   html5QrScanner: null,
   isLoading: false
 };
@@ -168,11 +169,13 @@ async function fetchRemoteBranding() {
         requiredDays: res.requiredDays || 3,
         leaveEnabled: res.leaveEnabled !== undefined ? Boolean(res.leaveEnabled) : true
       };
+      if (Array.isArray(res.announcements)) {
+        state.announcements = res.announcements;
+        localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
+      }
       localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
       applyBrandingToHeader();
-      if (state.currentTab === 'penjaga' || state.currentTab === 'pelajar' || state.currentTab === 'admin') {
-        renderCurrentTab();
-      }
+      renderCurrentTab();
     }
   } catch (e) {}
 }
@@ -188,6 +191,10 @@ async function syncGuardianDataSilent() {
       if (res.leaveEnabled !== undefined) {
         state.branding.leaveEnabled = Boolean(res.leaveEnabled);
       }
+      if (Array.isArray(res.announcements)) {
+        state.announcements = res.announcements;
+        localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
+      }
       localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
 
       state.guardianChildData = {
@@ -198,7 +205,7 @@ async function syncGuardianDataSilent() {
         leaves: res.leaves
       };
       localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
-      if (state.currentTab === 'penjaga') renderCurrentTab();
+      if (state.currentTab === 'penjaga' || state.currentTab === 'home') renderCurrentTab();
     }
   } catch (e) {}
 }
@@ -212,8 +219,12 @@ async function syncAdminLeavesSilent() {
       sessionStorage.setItem('easrama_admin_leaves', JSON.stringify(state.adminLeaves));
       if (res.requiredDays) state.branding.requiredDays = res.requiredDays;
       if (res.leaveEnabled !== undefined) state.branding.leaveEnabled = Boolean(res.leaveEnabled);
+      if (Array.isArray(res.announcements)) {
+        state.announcements = res.announcements;
+        localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
+      }
       localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
-      if (state.currentTab === 'admin') renderCurrentTab();
+      if (state.currentTab === 'admin' || state.currentTab === 'home') renderCurrentTab();
     }
   } catch (e) {}
 }
@@ -404,7 +415,7 @@ function resetAnalitikDateFilter() {
 }
 
 // ==========================================
-// 4. NAVIGASI & PAPARAN UTAMA
+// 4. NAVIGASI & PAPARAN UTAMA (DASHBOARD PENGUMUMAN SELEPAS LOGIN)
 // ==========================================
 function switchTab(tab) {
   state.currentTab = tab;
@@ -431,8 +442,9 @@ function switchTab(tab) {
     }
   }
 
+  const isAnyLoggedIn = Boolean(state.studentData || state.guardianChildData || state.adminPass);
   const badges = {
-    home: 'Laman Utama',
+    home: isAnyLoggedIn ? 'Dashboard Pengumuman' : 'Laman Utama',
     pelajar: 'Portal Pelajar',
     penjaga: 'Portal Penjaga',
     analitik: 'Rekod Harian',
@@ -444,6 +456,8 @@ function switchTab(tab) {
     syncGuardianDataSilent();
   } else if (tab === 'admin' && state.adminPass) {
     syncAdminLeavesSilent();
+  } else if (tab === 'home') {
+    fetchRemoteBranding();
   }
 
   renderCurrentTab();
@@ -459,7 +473,110 @@ function renderCurrentTab() {
   lucide.createIcons();
 }
 
+function getAnnouncementBadgeStyle(kategori) {
+  const k = String(kategori || "UMUM").toUpperCase();
+  if (k === "PENTING") return "bg-rose-100 text-rose-700 border border-rose-200";
+  if (k === "BALIK KAMPUNG") return "bg-blue-100 text-blue-800 border border-blue-200";
+  if (k === "AKTIVITI") return "bg-amber-100 text-amber-800 border border-amber-200";
+  return "bg-slate-100 text-slate-700 border border-slate-200";
+}
+
 function renderHome(container) {
+  const isStudentLogged = Boolean(state.studentData);
+  const isGuardianLogged = Boolean(state.guardianChildData);
+  const isAdminLogged = Boolean(state.adminPass);
+  const isLoggedIn = isStudentLogged || isGuardianLogged || isAdminLogged;
+
+  // JIKA PELAJAR, PENJAGA ATAU ADMIN TELAH LOGIN -> HIDE PAPARAN ASAL & PAPAR DASHBOARD PENGUMUMAN
+  if (isLoggedIn) {
+    let userLabel = "Pentadbir / Warden";
+    let portalTarget = "admin";
+    let portalBtnLabel = "Buka Panel Admin";
+
+    if (isAdminLogged) {
+      userLabel = "Warden & Pentadbir Asrama";
+      portalTarget = "admin";
+      portalBtnLabel = "Urus Pengumuman & Kelulusan";
+    } else if (isStudentLogged) {
+      userLabel = `${state.studentData.profile.nama} (${state.studentData.profile.kelas})`;
+      portalTarget = "pelajar";
+      portalBtnLabel = "Ke Portal Pelajar";
+    } else if (isGuardianLogged) {
+      userLabel = `Penjaga: ${state.guardianChildData.profile.nama}`;
+      portalTarget = "penjaga";
+      portalBtnLabel = "Ke Portal Penjaga";
+    }
+
+    const announcements = Array.isArray(state.announcements) ? state.announcements : [];
+
+    container.innerHTML = `
+      <!-- Kad Sambutan Ringkas Pengguna Aktif -->
+      <div class="rounded-3xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-4 text-white shadow-md relative overflow-hidden">
+        <div class="relative z-10 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <span class="text-[9px] font-extrabold uppercase tracking-wider bg-white/15 border border-white/25 px-2.5 py-0.5 rounded-full">
+              LOG MASUK AKTIF
+            </span>
+            <h2 class="text-sm font-extrabold mt-1.5 truncate">${userLabel}</h2>
+            <p class="text-[11px] text-blue-100 mt-0.5">Paparan info dan pengumuman rasmi terkini daripada pihak pengurusan kolej kediaman.</p>
+          </div>
+        </div>
+        <div class="relative z-10 mt-3 flex gap-2">
+          <button onclick="switchTab('${portalTarget}')" class="bg-white text-blue-800 text-xs font-extrabold px-3.5 py-2 rounded-xl shadow-xs active:scale-95 transition">
+            ${portalBtnLabel}
+          </button>
+          <button onclick="fetchRemoteBranding()" class="bg-blue-500/40 border border-white/30 text-white text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1 active:scale-95 transition">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Segar Semula
+          </button>
+        </div>
+        <i data-lucide="megaphone" class="w-28 h-28 text-white/10 absolute -right-3 -bottom-3"></i>
+      </div>
+
+      <!-- DASHBOARD PENGUMUMAN RASMI -->
+      <div class="ios-card p-4 space-y-3 border border-blue-100">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <div class="w-9 h-9 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+              <i data-lucide="megaphone" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h3 class="text-base font-extrabold text-blue-950">Dashboard Pengumuman</h3>
+              <p class="text-[10px] text-slate-400">Makluman rasmi terkini daripada Pentadbir / Warden</p>
+            </div>
+          </div>
+          <span class="text-[10px] font-extrabold bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full">
+            ${announcements.length} Info
+          </span>
+        </div>
+
+        ${announcements.length === 0 ? `
+          <div class="text-center py-8 px-3 bg-blue-50/40 rounded-2xl border border-blue-100/80 space-y-1.5">
+            <i data-lucide="bell-off" class="w-7 h-7 text-blue-300 mx-auto"></i>
+            <p class="text-xs font-bold text-slate-600">Tiada pengumuman terkini buat masa ini.</p>
+            <p class="text-[10px] text-slate-400">Sebarang makluman baharu oleh pihak warden akan dipaparkan terus di sini.</p>
+          </div>
+        ` : `
+          <div class="space-y-2.5">
+            ${announcements.map(a => `
+              <div class="p-3.5 rounded-2xl bg-blue-50/40 border border-blue-100 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[9px] font-extrabold px-2.5 py-0.5 rounded-full ${getAnnouncementBadgeStyle(a.kategori)}">
+                    ${a.kategori || 'UMUM'}
+                  </span>
+                  <span class="text-[10px] font-semibold text-slate-400">${a.tarikh}</span>
+                </div>
+                <h4 class="text-xs font-extrabold text-blue-950 leading-snug">${a.tajuk}</h4>
+                <p class="text-xs text-slate-700 leading-relaxed whitespace-pre-line">${a.kandungan}</p>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    `;
+    return;
+  }
+
+  // PAPARAN ASAL SEBELUM LOG MASUK
   container.innerHTML = `
     <div class="rounded-3xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-5 text-white shadow-lg relative overflow-hidden">
       <div class="relative z-10">
@@ -727,6 +844,10 @@ async function handleStudentLogin() {
     if (res.leaveEnabled !== undefined) {
       state.branding.leaveEnabled = Boolean(res.leaveEnabled);
     }
+    if (Array.isArray(res.announcements)) {
+      state.announcements = res.announcements;
+      localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
+    }
     localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
 
     state.studentData = {
@@ -761,6 +882,10 @@ async function refreshStudentData() {
     if (res.leaveEnabled !== undefined) {
       state.branding.leaveEnabled = Boolean(res.leaveEnabled);
     }
+    if (Array.isArray(res.announcements)) {
+      state.announcements = res.announcements;
+      localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
+    }
     localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
 
     state.studentData = {
@@ -785,7 +910,7 @@ function logoutStudent() {
   state.analitikStartDate = '';
   state.analitikEndDate = '';
   sessionStorage.removeItem('easrama_student_data');
-  renderCurrentTab();
+  switchTab('home');
 }
 
 function openForgotPasswordModal() {
@@ -861,7 +986,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA (MAKSIMUM 2 PERMOHONAN AKTIF + SUIS ON/OFF ADMIN)
+// 6. PORTAL PENJAGA
 // ==========================================
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
@@ -1089,6 +1214,10 @@ async function linkChildWithEmailValue(email) {
     if (res.leaveEnabled !== undefined) {
       state.branding.leaveEnabled = Boolean(res.leaveEnabled);
     }
+    if (Array.isArray(res.announcements)) {
+      state.announcements = res.announcements;
+      localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
+    }
     localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
 
     state.guardianChildData = {
@@ -1118,7 +1247,7 @@ async function refreshGuardianData() {
 function unlinkGuardianChild() {
   state.guardianChildData = null;
   localStorage.removeItem('easrama_guardian_data');
-  renderCurrentTab();
+  switchTab('home');
 }
 
 function findOverlappingLeave(keluarIso, pulangIso, leavesList, ignoreRowNumber) {
@@ -1307,9 +1436,6 @@ async function submitLeaveRequest() {
   }
 }
 
-// ==========================================
-// FUNGSI EDIT & REMOVE (PADAM) PERMOHONAN BALIK KAMPUNG
-// ==========================================
 function openEditLeaveModal(rowNumber, currentKeluarIso, currentPulangIso, bil) {
   const { profile } = state.guardianChildData;
   const todayIso = new Date().toISOString().split('T')[0];
@@ -1638,7 +1764,7 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN (PENGESAHAN PUKAL + TAB BELUM LULUS & TELAH LULUS)
+// 8. PANEL ADMIN / WARDEN (PENGESAHAN PUKAL + PENGURUSAN PENGUMUMAN + TETAPAN)
 // ==========================================
 function setAdminLeaveFilter(filterMode) {
   state.adminLeaveFilter = filterMode;
@@ -1654,7 +1780,7 @@ function renderAdmin(container) {
         </div>
         <div>
           <h2 class="text-base font-extrabold text-blue-950">Panel Warden & Admin</h2>
-          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan pengesahan permohonan balik kampung, syarat hari, serta tajuk/logo sistem.</p>
+          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan pengumuman, pengesahan balik kampung, syarat hari, serta tajuk/logo sistem.</p>
         </div>
         <input id="admin-pass-input" type="password" placeholder="Kata laluan Admin" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs text-center font-bold" />
         <button id="btn-admin-login" onclick="loginAdmin()" class="w-full py-3 bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow">
@@ -1681,16 +1807,84 @@ function renderAdmin(container) {
   if (currentFilter === 'PENDING') displayedLeaves = pendingLeaves;
   else if (currentFilter === 'APPROVED') displayedLeaves = approvedLeaves;
 
+  const announcements = Array.isArray(state.announcements) ? state.announcements : [];
+
   container.innerHTML = `
     <div class="ios-card p-4 flex items-center justify-between border border-blue-100">
       <div>
         <h2 class="text-base font-extrabold text-blue-950">Panel Kawalan Warden</h2>
-        <p class="text-xs text-slate-500">Pengesahan Pukal, Kawalan & Tetapan</p>
+        <p class="text-xs text-slate-500">Pengumuman, Kelulusan Pukal & Tetapan</p>
       </div>
       <div class="flex gap-2">
         <button onclick="loadAdminLeaves()" class="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-xl">Refresh</button>
         <button onclick="logoutAdmin()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl">Kunci</button>
       </div>
+    </div>
+
+    <!-- BORANG PENGUMUMAN ADMIN (DIPAPARKAN DI DASHBOARD PENGUMUMAN HOME) -->
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+            <i data-lucide="megaphone" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-extrabold text-blue-950">Siar Pengumuman Baharu</h3>
+            <p class="text-[10px] text-slate-400">Dipaparkan terus pada Dashboard Pengumuman semua pengguna</p>
+          </div>
+        </div>
+        <span class="text-[10px] font-extrabold bg-blue-50 text-blue-700 px-2.5 py-0.5 rounded-full">
+          ${announcements.length} Aktif
+        </span>
+      </div>
+
+      <div class="space-y-2.5">
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="text-[10px] font-bold text-slate-600 block mb-1">Kategori</label>
+            <select id="admin-ann-category" class="w-full bg-white px-2.5 py-2 rounded-xl border border-blue-200 text-xs font-bold text-blue-950 focus:outline-none focus:border-blue-600">
+              <option value="PENTING">PENTING</option>
+              <option value="BALIK KAMPUNG">BALIK KAMPUNG</option>
+              <option value="AKTIVITI">AKTIVITI</option>
+              <option value="UMUM">UMUM</option>
+            </select>
+          </div>
+          <div class="col-span-2">
+            <label class="text-[10px] font-bold text-slate-600 block mb-1">Tajuk Pengumuman</label>
+            <input id="admin-ann-title" type="text" placeholder="Cth: Makluman Balik Kampung Hujung Minggu" class="w-full bg-white px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600" />
+          </div>
+        </div>
+
+        <div>
+          <label class="text-[10px] font-bold text-slate-600 block mb-1">Kandungan Pengumuman</label>
+          <textarea id="admin-ann-content" rows="3" placeholder="Tulis maklumat lengkap pengumuman untuk pelajar dan penjaga..." class="w-full bg-white px-3 py-2 rounded-xl border border-blue-200 text-xs text-slate-800 focus:outline-none focus:border-blue-600"></textarea>
+        </div>
+
+        <button id="btn-publish-ann" onclick="publishAdminAnnouncement()" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i> Terbitkan Pengumuman
+        </button>
+      </div>
+
+      ${announcements.length > 0 ? `
+        <div class="pt-2 border-t border-blue-100 space-y-2">
+          <p class="text-[11px] font-extrabold text-slate-600">Senarai Pengumuman Semasa:</p>
+          ${announcements.map(a => `
+            <div class="p-3 rounded-2xl bg-blue-50/50 border border-blue-100 flex items-start justify-between gap-2">
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full ${getAnnouncementBadgeStyle(a.kategori)}">${a.kategori}</span>
+                  <span class="text-[10px] text-slate-400">${a.tarikh}</span>
+                </div>
+                <p class="text-xs font-extrabold text-blue-950">${a.tajuk}</p>
+                <p class="text-[11px] text-slate-600 line-clamp-2">${a.kandungan}</p>
+              </div>
+              <button onclick="deleteAdminAnnouncement(${a.rowNumber})" class="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl shrink-0 active:scale-95 transition" title="Padam Pengumuman">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
     </div>
 
     <!-- SENARAI PERMOHONAN BALIK KAMPUNG + PENGESAHAN PUKAL + PENAPIS BELUM LULUS / TELAH LULUS -->
@@ -1705,7 +1899,6 @@ function renderAdmin(container) {
         </button>
       </div>
 
-      <!-- Butang Pengesahan Pukal untuk Semua Permohonan Belum Lulus -->
       ${pendingLeaves.length > 0 ? `
         <div class="p-3 rounded-2xl bg-gradient-to-r from-blue-600 to-blue-800 text-white flex items-center justify-between gap-2 shadow-xs">
           <div>
@@ -1718,7 +1911,6 @@ function renderAdmin(container) {
         </div>
       ` : ''}
 
-      <!-- Tab Penapis: Belum Lulus / Telah Lulus / Semua -->
       <div class="grid grid-cols-3 gap-1.5 bg-blue-50/80 p-1.5 rounded-2xl border border-blue-100">
         <button onclick="setAdminLeaveFilter('PENDING')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold transition ${
           currentFilter === 'PENDING' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-blue-700'
@@ -1737,7 +1929,6 @@ function renderAdmin(container) {
         </button>
       </div>
 
-      <!-- Senarai Kad Permohonan -->
       ${displayedLeaves.length === 0 ? `
         <p class="text-xs text-slate-400 text-center py-5">
           ${currentFilter === 'PENDING'
@@ -1880,6 +2071,67 @@ function renderAdmin(container) {
       </div>
     </div>
   `;
+}
+
+async function publishAdminAnnouncement() {
+  const categoryEl = document.getElementById('admin-ann-category');
+  const titleEl = document.getElementById('admin-ann-title');
+  const contentEl = document.getElementById('admin-ann-content');
+
+  const kategori = categoryEl ? categoryEl.value : "UMUM";
+  const tajuk = titleEl ? titleEl.value.trim() : "";
+  const kandungan = contentEl ? contentEl.value.trim() : "";
+
+  if (!tajuk || !kandungan) {
+    showToast("Sila isi tajuk dan kandungan pengumuman.");
+    return;
+  }
+
+  const btn = document.getElementById('btn-publish-ann');
+  btn.disabled = true;
+  btn.textContent = "Menerbitkan pengumuman...";
+
+  const res = await callApi({
+    action: 'adminAddAnnouncement',
+    adminPass: state.adminPass,
+    kategori: kategori,
+    tajuk: tajuk,
+    kandungan: kandungan
+  });
+
+  btn.disabled = false;
+  btn.innerHTML = `<i data-lucide="send" class="w-3.5 h-3.5"></i> Terbitkan Pengumuman`;
+
+  if (res.status === 'success') {
+    if (Array.isArray(res.announcements)) {
+      state.announcements = res.announcements;
+      localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
+    }
+    renderCurrentTab();
+    showToast(res.message || "Pengumuman diterbitkan!");
+  } else {
+    showToast(res.message || "Gagal menerbitkan pengumuman.");
+  }
+}
+
+async function deleteAdminAnnouncement(rowNumber) {
+  showToast("Memadam pengumuman...");
+  const res = await callApi({
+    action: 'adminDeleteAnnouncement',
+    adminPass: state.adminPass,
+    rowNumber: rowNumber
+  });
+
+  if (res.status === 'success') {
+    if (Array.isArray(res.announcements)) {
+      state.announcements = res.announcements;
+      localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
+    }
+    renderCurrentTab();
+    showToast("Pengumuman dipadam.");
+  } else {
+    showToast(res.message || "Gagal memadam pengumuman.");
+  }
 }
 
 function confirmBulkApproveLeaves(pendingCount) {
@@ -2078,6 +2330,10 @@ async function loginAdmin() {
     if (res.leaveEnabled !== undefined) {
       state.branding.leaveEnabled = Boolean(res.leaveEnabled);
     }
+    if (Array.isArray(res.announcements)) {
+      state.announcements = res.announcements;
+      localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
+    }
     localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     state.pendingLogoBase64 = null;
     sessionStorage.setItem('easrama_admin_pass', pass);
@@ -2101,6 +2357,10 @@ async function loadAdminLeaves() {
     if (res.leaveEnabled !== undefined) {
       state.branding.leaveEnabled = Boolean(res.leaveEnabled);
     }
+    if (Array.isArray(res.announcements)) {
+      state.announcements = res.announcements;
+      localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
+    }
     localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     renderCurrentTab();
     showToast("Senarai dikemas kini.");
@@ -2113,7 +2373,7 @@ function logoutAdmin() {
   state.pendingLogoBase64 = null;
   sessionStorage.removeItem('easrama_admin_pass');
   sessionStorage.removeItem('easrama_admin_leaves');
-  renderCurrentTab();
+  switchTab('home');
 }
 
 async function updateLeaveStatus(rowNumber, newStatus) {
