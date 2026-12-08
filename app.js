@@ -3,7 +3,9 @@
 // ==========================================
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+      reg.update();
+    }).catch(() => {});
   });
 }
 
@@ -36,9 +38,9 @@ function triggerInstall() {
 }
 
 // ==========================================
-// 2. KONFIGURASI GOOGLE APPS SCRIPT API
+// 2. KONFIGURASI GOOGLE APPS SCRIPT API TERKINI
 // ==========================================
-const API_URL = "[https://script.google.com/macros/s/AKfycbxF-MG_CvYMu0ma41e40zi3trb2o7GXmKP3U8WNu4R977g6LKg-IFFDXb8m6g0rNCa2Dw/exec](https://script.google.com/macros/s/AKfycbxF-MG_CvYMu0ma41e40zi3trb2o7GXmKP3U8WNu4R977g6LKg-IFFDXb8m6g0rNCa2Dw/exec)";const API_URL = "https://script.google.com/macros/s/AKfycbyZb6mY7gHFDEE4qk84nX255xsEH03HmZ-tJkEFL5zAxB6-KEwX0NARCpN1bVAsQWbFgw/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbxF-MG_CvYMu0ma41e40zi3trb2o7GXmKP3U8WNu4R977g6LKg-IFFDXb8m6g0rNCa2Dw/exec";
 
 let state = {
   currentTab: 'home',
@@ -76,7 +78,6 @@ function closeModal() {
   overlay.classList.remove('flex');
 }
 
-// Fungsi penghantar permintaan selamat ke Google Apps Script
 async function callApi(payload) {
   state.isLoading = true;
   try {
@@ -183,7 +184,6 @@ function renderHome(container) {
       <i data-lucide="shield-check" class="w-32 h-32 text-white/5 absolute -right-4 -bottom-4"></i>
     </div>
 
-    <!-- Kad Status Keselamatan -->
     <div class="ios-card p-4 flex items-center gap-3 bg-emerald-50/60 border-emerald-200/80">
       <div class="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
         <i data-lucide="lock" class="w-5 h-5"></i>
@@ -196,7 +196,6 @@ function renderHome(container) {
       </div>
     </div>
 
-    <!-- Menu Akses Pantas -->
     <div class="ios-card p-4 space-y-2">
       <h3 class="text-sm font-extrabold text-slate-900">Pilih Peranan Pengguna</h3>
       <div class="divide-y divide-slate-100">
@@ -249,7 +248,7 @@ function copyText(txt) {
 }
 
 // ==========================================
-// 5. PORTAL PELAJAR (PROFIL sPENDAFTARAN + QR)
+// 5. PORTAL PELAJAR (PROFIL DINAMIK sPENDAFTARAN + QR)
 // ==========================================
 function renderPelajar(container) {
   if (!state.studentData) {
@@ -297,7 +296,6 @@ function renderPelajar(container) {
   const rate = getAttendanceRate(attendance);
 
   container.innerHTML = `
-    <!-- Kad Utama Pelajar -->
     <div class="ios-card p-4 space-y-3">
       <div class="flex items-start justify-between">
         <div>
@@ -323,7 +321,7 @@ function renderPelajar(container) {
       </div>
     </div>
 
-    <!-- Profil Pelajar dari sPENDAFTARAN -->
+    <!-- Profil Pelajar Dinamik dari sPENDAFTARAN -->
     <div class="ios-card p-4 space-y-2.5">
       <div class="flex items-center justify-between">
         <div>
@@ -598,7 +596,6 @@ function renderPenjaga(container) {
         </div>
       </div>
 
-      <!-- SYARAT UTAMA: JIKA GAGAL HANTAR KEHADIRAN, BUTTON BALIK KAMPUNG TIDAK DIPAPARKAN -->
       ${missed ? `
         <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
           <div class="flex items-center gap-2 text-rose-700">
@@ -625,7 +622,6 @@ function renderPenjaga(container) {
       `}
     </div>
 
-    <!-- Pemantauan Kehadiran Harian Anak -->
     <div class="ios-card p-4 space-y-2.5">
       <h3 class="text-sm font-extrabold text-slate-900">Pemantauan Kehadiran Harian Anak</h3>
       ${(!attendance || attendance.length === 0) ? `
@@ -644,7 +640,6 @@ function renderPenjaga(container) {
       `).join('')}
     </div>
 
-    <!-- Rekod Permohonan Balik Kampung Anak -->
     <div class="ios-card p-4 space-y-2.5">
       <h3 class="text-sm font-extrabold text-slate-900">Rekod Permohonan Balik Kampung</h3>
       ${(!leaves || leaves.length === 0) ? `
@@ -803,7 +798,7 @@ async function submitLeaveRequest() {
 }
 
 // ==========================================
-// 7. TAB REKOD HARIAN (UNTUK PENGGUNA LOG MASUK)
+// 7. TAB REKOD HARIAN
 // ==========================================
 function renderAnalitik(container) {
   const activeRecord = state.studentData || state.guardianChildData;
@@ -869,7 +864,7 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN (SAHKAN DI SERVER)
+// 8. PANEL ADMIN / WARDEN
 // ==========================================
 function renderAdmin(container) {
   if (!state.adminPass) {
