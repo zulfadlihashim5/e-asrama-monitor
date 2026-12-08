@@ -138,6 +138,29 @@ async function fetchRemoteBranding() {
   } catch (e) {}
 }
 
+// Selaraskan data anak Penjaga secara senyap di latar belakang supaya sentiasa sepadan dengan Portal Pelajar
+async function syncGuardianDataSilent() {
+  if (!state.guardianChildData || !state.guardianChildData.profile || !state.guardianChildData.profile.email) return;
+  try {
+    const res = await callApi({ action: 'guardianAccess', email: state.guardianChildData.profile.email });
+    if (res && res.status === 'success') {
+      if (res.eligibility && res.eligibility.requiredDays) {
+        state.branding.requiredDays = res.eligibility.requiredDays;
+        localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+      }
+      state.guardianChildData = {
+        profile: res.profile,
+        attendance: res.attendance,
+        rawAttendance: res.rawAttendance || [],
+        eligibility: res.eligibility || null,
+        leaves: res.leaves
+      };
+      localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
+      if (state.currentTab === 'penjaga') renderCurrentTab();
+    }
+  } catch (e) {}
+}
+
 function showToast(msg) {
   const t = document.getElementById('toast');
   document.getElementById('toast-msg').textContent = msg;
@@ -182,16 +205,29 @@ async function callApi(payload) {
 }
 
 // ==========================================
-// 3. ANALITIK & SEMAKAN N HARI BERTURUT-TURUT 'ADA'
+// 3. ANALITIK & SEMAKAN N HARI BERTURUT-TURUT 'ADA' (SELARAS PELAJAR & PENJAGA)
 // ==========================================
-function evaluateConsecutiveAdaEligibility(rawRecords, requiredDaysOverride) {
-  const requiredDays = Number(requiredDaysOverride || state.branding.requiredDays || 3);
-  const records = Array.isArray(rawRecords) ? rawRecords : [];
+function evaluateConsecutiveAdaEligibility(dataObj) {
+  const requiredDays = Number(
+    (dataObj && dataObj.eligibility && dataObj.eligibility.requiredDays) ||
+    state.branding.requiredDays ||
+    3
+  );
+
+  // Semak senarai rekod gabungan (rawAttendance) atau ringkasan harian (attendance)
+  const rawRecords = dataObj && Array.isArray(dataObj.rawAttendance) ? dataObj.rawAttendance : [];
+  const summaryRecords = dataObj && Array.isArray(dataObj.attendance) ? dataObj.attendance : [];
+  const sourceList = rawRecords.length > 0 ? rawRecords : summaryRecords;
+
   let consecutiveCount = 0;
 
-  // Kira bilangan hari berturut-turut berstatus 'ADA' (Hadir Pagi & Malam) dari tarikh terkini (tarikh mohon)
-  for (let i = 0; i < records.length; i++) {
-    const isAda = records[i].overallStatus === 'ADA' || (records[i].pagiHadir && records[i].malamHadir);
+  for (let i = 0; i < sourceList.length; i++) {
+    const item = sourceList[i];
+    const isAda =
+      item.overallStatus === 'ADA' ||
+      item.status === 'ADA' ||
+      (item.pagiHadir && item.malamHadir);
+
     if (isAda) {
       consecutiveCount++;
     } else {
@@ -346,6 +382,11 @@ function switchTab(tab) {
     admin: 'Warden / Admin'
   };
   document.getElementById('header-role-badge').textContent = badges[tab] || 'e-Asrama';
+
+  if (tab === 'penjaga' && state.guardianChildData) {
+    syncGuardianDataSilent();
+  }
+
   renderCurrentTab();
 }
 
@@ -489,8 +530,8 @@ function renderPelajar(container) {
     return;
   }
 
-  const { profile, rawAttendance, leaves } = state.studentData;
-  const elig = evaluateConsecutiveAdaEligibility(rawAttendance);
+  const { profile, leaves } = state.studentData;
+  const elig = evaluateConsecutiveAdaEligibility(state.studentData);
 
   container.innerHTML = `
     <div class="ios-card p-4 space-y-3 border border-blue-100">
@@ -631,6 +672,11 @@ async function handleStudentLogin() {
       eligibility: res.eligibility || null,
       leaves: res.leaves
     };
+    // Selaraskan juga data penjaga jika anak yang sama sedang dipautkan
+    if (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.email === email) {
+      state.guardianChildData = { ...state.studentData };
+      localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
+    }
     state.analitikStartDate = '';
     state.analitikEndDate = '';
     sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
@@ -657,6 +703,10 @@ async function refreshStudentData() {
       eligibility: res.eligibility || null,
       leaves: res.leaves
     };
+    if (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.email === res.profile.email) {
+      state.guardianChildData = { ...state.studentData };
+      localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
+    }
     sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
     renderCurrentTab();
     showToast("Data berjaya dikemas kini.");
@@ -744,7 +794,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA (TANPA SENARAI KEHADIRAN + SYARAT N HARI BERTURUT-TURUT 'ADA')
+// 6. PORTAL PENJAGA (SELARAS KELAYAKAN DENGAN PORTAL PELAJAR)
 // ==========================================
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
@@ -779,8 +829,8 @@ function renderPenjaga(container) {
     return;
   }
 
-  const { profile, rawAttendance, leaves } = state.guardianChildData;
-  const elig = evaluateConsecutiveAdaEligibility(rawAttendance);
+  const { profile, leaves } = state.guardianChildData;
+  const elig = evaluateConsecutiveAdaEligibility(state.guardianChildData);
 
   container.innerHTML = `
     <div class="ios-card p-4 space-y-3 border border-blue-100">
@@ -917,6 +967,10 @@ async function linkChildWithEmailValue(email) {
       eligibility: res.eligibility || null,
       leaves: res.leaves
     };
+    if (state.studentData && state.studentData.profile && state.studentData.profile.email === res.profile.email) {
+      state.studentData = { ...state.guardianChildData };
+      sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
+    }
     localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
     showToast(`Berjaya dipautkan dengan ${res.profile.nama}`);
     renderCurrentTab();
@@ -1023,7 +1077,7 @@ function renderAnalitik(container) {
 
   const { profile, attendance, rawAttendance } = activeRecord;
   const overallRate = getAttendanceRate(attendance);
-  const elig = evaluateConsecutiveAdaEligibility(rawAttendance);
+  const elig = evaluateConsecutiveAdaEligibility(activeRecord);
 
   const records = Array.isArray(rawAttendance) ? rawAttendance : [];
   const start = state.analitikStartDate;
@@ -1485,8 +1539,9 @@ async function updateLeaveStatus(rowNumber, newStatus) {
   }
 }
 
-// Mulakan Aplikasi & Kemas Kini Status Butang Pasang
+// Mulakan Aplikasi, Kemas Kini Status Butang Pasang & Selaraskan Data Penjaga
 updateInstallButtonVisibility();
 applyBrandingToHeader();
 fetchRemoteBranding();
+syncGuardianDataSilent();
 switchTab('home');
