@@ -82,13 +82,15 @@ function markAsInstalledManual() {
 // ==========================================
 const API_URL = "https://script.google.com/macros/s/AKfycbxF-MG_CvYMu0ma41e40zi3trb2o7GXmKP3U8WNu4R977g6LKg-IFFDXb8m6g0rNCa2Dw/exec";
 const DEFAULT_SYSTEM_TITLE = "SISTEM KEHADIRAN KOLEJ KEDIAMAN KOLEJ VOKASIONAL KERIAN";
+const MAX_ACTIVE_LEAVES = 2;
 
 let state = {
   currentTab: 'home',
   branding: JSON.parse(localStorage.getItem('easrama_branding')) || {
     title: DEFAULT_SYSTEM_TITLE,
     logoBase64: '',
-    requiredDays: 3
+    requiredDays: 3,
+    leaveEnabled: true
   },
   pendingLogoBase64: null,
   studentData: JSON.parse(sessionStorage.getItem('easrama_student_data')) || null,
@@ -101,7 +103,6 @@ let state = {
   isLoading: false
 };
 
-// Format Tarikh Ringkas Bahasa Melayu (cth: 8 Dis 2026)
 const MALAY_MONTHS_SHORT = ["Jan", "Feb", "Mac", "Apr", "Mei", "Jun", "Jul", "Ogos", "Sep", "Okt", "Nov", "Dis"];
 
 function formatMalayDateLabel(rawStr, isoFallback) {
@@ -163,7 +164,8 @@ async function fetchRemoteBranding() {
       state.branding = {
         title: res.title || DEFAULT_SYSTEM_TITLE,
         logoBase64: res.logoBase64 || '',
-        requiredDays: res.requiredDays || 3
+        requiredDays: res.requiredDays || 3,
+        leaveEnabled: res.leaveEnabled !== undefined ? Boolean(res.leaveEnabled) : true
       };
       localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
       applyBrandingToHeader();
@@ -181,8 +183,12 @@ async function syncGuardianDataSilent() {
     if (res && res.status === 'success') {
       if (res.eligibility && res.eligibility.requiredDays) {
         state.branding.requiredDays = res.eligibility.requiredDays;
-        localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
       }
+      if (res.leaveEnabled !== undefined) {
+        state.branding.leaveEnabled = Boolean(res.leaveEnabled);
+      }
+      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+
       state.guardianChildData = {
         profile: res.profile,
         attendance: res.attendance,
@@ -274,6 +280,11 @@ function evaluateConsecutiveAdaEligibility(dataObj) {
     consecutiveDays: consecutiveCount,
     requiredDays: requiredDays
   };
+}
+
+function countActiveLeaves(leavesList) {
+  if (!Array.isArray(leavesList)) return 0;
+  return leavesList.filter(l => String(l.status || "").toUpperCase() !== "DITOLAK").length;
 }
 
 function getAttendanceRate(attendanceList) {
@@ -503,7 +514,7 @@ function renderHome(container) {
             </div>
             <div>
               <p class="text-xs font-extrabold text-blue-950">Warden & Pentadbir</p>
-              <p class="text-[11px] text-slate-500">Semak permohonan, syarat hari & tetapan logo/tajuk</p>
+              <p class="text-[11px] text-slate-500">Semak permohonan, kawalan butang & tetapan sistem</p>
             </div>
           </div>
           <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Admin</span>
@@ -696,8 +707,12 @@ async function handleStudentLogin() {
   if (res.status === 'success') {
     if (res.eligibility && res.eligibility.requiredDays) {
       state.branding.requiredDays = res.eligibility.requiredDays;
-      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     }
+    if (res.leaveEnabled !== undefined) {
+      state.branding.leaveEnabled = Boolean(res.leaveEnabled);
+    }
+    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+
     state.studentData = {
       profile: res.profile,
       attendance: res.attendance,
@@ -726,8 +741,12 @@ async function refreshStudentData() {
   if (res.status === 'success') {
     if (res.eligibility && res.eligibility.requiredDays) {
       state.branding.requiredDays = res.eligibility.requiredDays;
-      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     }
+    if (res.leaveEnabled !== undefined) {
+      state.branding.leaveEnabled = Boolean(res.leaveEnabled);
+    }
+    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+
     state.studentData = {
       profile: res.profile,
       attendance: res.attendance,
@@ -826,7 +845,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA (TARIKH '8 Dis 2026' + BUTANG EDIT & REMOVE + HANTAR PANTAS)
+// 6. PORTAL PENJAGA (MAKSIMUM 2 PERMOHONAN AKTIF + SUIS ON/OFF ADMIN)
 // ==========================================
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
@@ -863,6 +882,76 @@ function renderPenjaga(container) {
 
   const { profile, leaves } = state.guardianChildData;
   const elig = evaluateConsecutiveAdaEligibility(state.guardianChildData);
+  const activeCount = countActiveLeaves(leaves);
+  const isLeaveEnabled = state.branding.leaveEnabled !== false;
+  const reachedQuota = activeCount >= MAX_ACTIVE_LEAVES;
+
+  let actionBoxHtml = "";
+  if (!isLeaveEnabled) {
+    actionBoxHtml = `
+      <div class="p-4 rounded-2xl bg-slate-100 border border-slate-200 space-y-1.5">
+        <div class="flex items-center gap-2 text-slate-700">
+          <i data-lucide="power-off" class="w-5 h-5 shrink-0 text-rose-600"></i>
+          <h4 class="text-xs font-extrabold">Permohonan Balik Kampung Ditutup Sementara</h4>
+        </div>
+        <p class="text-[11px] text-slate-600 leading-relaxed">
+          Butang permohonan balik kampung sedang dimatikan (<strong>OFF</strong>) oleh pihak pentadbir/warden asrama buat masa ini.
+        </p>
+      </div>
+    `;
+  } else if (!elig.eligible) {
+    actionBoxHtml = `
+      <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-rose-700">
+            <i data-lucide="alert-triangle" class="w-5 h-5 shrink-0"></i>
+            <h4 class="text-xs font-extrabold">Permohonan Balik Kampung Disekat</h4>
+          </div>
+          <span class="text-[10px] font-extrabold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full shrink-0">
+            ${elig.consecutiveDays} / ${elig.requiredDays} Hari ADA
+          </span>
+        </div>
+        <p class="text-[11px] text-rose-600 leading-relaxed">
+          Syarat kelayakan memerlukan pelajar hadir sesi Pagi & Malam (<strong>ADA</strong>) selama <strong>${elig.requiredDays} hari berturut-turut</strong> dari tarikh mohon. Rekod berturut-turut anak anda setakat ini ialah <strong>${elig.consecutiveDays} hari</strong>.
+        </p>
+      </div>
+    `;
+  } else if (reachedQuota) {
+    actionBoxHtml = `
+      <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-amber-800">
+            <i data-lucide="layers" class="w-5 h-5 shrink-0"></i>
+            <h4 class="text-xs font-extrabold">Had 2 Permohonan Aktif Tercapai</h4>
+          </div>
+          <span class="text-[10px] font-extrabold bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-full shrink-0">
+            ${activeCount} / ${MAX_ACTIVE_LEAVES} Aktif
+          </span>
+        </div>
+        <p class="text-[11px] text-amber-800 leading-relaxed">
+          Penjaga hanya dibenarkan memohon balik kampung maksimum <strong>${MAX_ACTIVE_LEAVES} kali dalam satu-satu masa</strong>. Sila edit atau padam permohonan sedia ada di bawah jika ingin membuat pertukaran.
+        </p>
+      </div>
+    `;
+  } else {
+    actionBoxHtml = `
+      <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-extrabold text-blue-900 flex items-center gap-1.5">
+            <i data-lucide="check-circle-2" class="w-4 h-4 text-blue-600 shrink-0"></i>
+            Layak Mohon (${elig.consecutiveDays} Hari Berturut-Turut ADA)
+          </span>
+          <span class="text-[10px] font-extrabold bg-blue-600 text-white px-2 py-0.5 rounded-full shrink-0">
+            Kuota: ${activeCount}/${MAX_ACTIVE_LEAVES}
+          </span>
+        </div>
+        <button onclick="openLeaveRequestModal()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
+          <i data-lucide="file-plus-2" class="w-4 h-4"></i>
+          Mohon Kebenaran Balik Kampung
+        </button>
+      </div>
+    `;
+  }
 
   container.innerHTML = `
     <div class="ios-card p-4 space-y-3 border border-blue-100">
@@ -881,43 +970,17 @@ function renderPenjaga(container) {
         </div>
       </div>
 
-      ${!elig.eligible ? `
-        <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 text-rose-700">
-              <i data-lucide="alert-triangle" class="w-5 h-5 shrink-0"></i>
-              <h4 class="text-xs font-extrabold">Permohonan Balik Kampung Disekat</h4>
-            </div>
-            <span class="text-[10px] font-extrabold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full shrink-0">
-              ${elig.consecutiveDays} / ${elig.requiredDays} Hari ADA
-            </span>
-          </div>
-          <p class="text-[11px] text-rose-600 leading-relaxed">
-            Syarat kelayakan memerlukan pelajar hadir sesi Pagi & Malam (<strong>ADA</strong>) selama <strong>${elig.requiredDays} hari berturut-turut</strong> dari tarikh mohon. Rekod berturut-turut anak anda setakat ini ialah <strong>${elig.consecutiveDays} hari</strong>.
-          </p>
-        </div>
-      ` : `
-        <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-extrabold text-blue-900 flex items-center gap-1.5">
-              <i data-lucide="check-circle-2" class="w-4 h-4 text-blue-600 shrink-0"></i>
-              Layak Mohon (${elig.consecutiveDays} Hari Berturut-Turut ADA)
-            </span>
-            <span class="text-[10px] font-extrabold bg-blue-600 text-white px-2 py-0.5 rounded-full shrink-0">
-              Syarat: ${elig.requiredDays} Hari
-            </span>
-          </div>
-          <button onclick="openLeaveRequestModal()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
-            <i data-lucide="file-plus-2" class="w-4 h-4"></i>
-            Mohon Kebenaran Balik Kampung
-          </button>
-        </div>
-      `}
+      ${actionBoxHtml}
     </div>
 
     <!-- Rekod Permohonan Balik Kampung Anak (Dengan Format '8 Dis 2026' + Butang Edit & Padam) -->
     <div class="ios-card p-4 space-y-2.5 border border-blue-100">
-      <h3 class="text-base font-extrabold text-blue-950">Rekod Permohonan Balik Kampung</h3>
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-blue-950">Rekod Permohonan Balik Kampung</h3>
+        <span class="text-[10px] font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">
+          Aktif: ${activeCount}/${MAX_ACTIVE_LEAVES}
+        </span>
+      </div>
       ${(!leaves || leaves.length === 0) ? `
         <p class="text-xs text-slate-400 text-center py-2">Tiada permohonan direkodkan.</p>
       ` : leaves.map(l => {
@@ -1006,8 +1069,12 @@ async function linkChildWithEmailValue(email) {
   if (res.status === 'success') {
     if (res.eligibility && res.eligibility.requiredDays) {
       state.branding.requiredDays = res.eligibility.requiredDays;
-      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     }
+    if (res.leaveEnabled !== undefined) {
+      state.branding.leaveEnabled = Boolean(res.leaveEnabled);
+    }
+    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+
     state.guardianChildData = {
       profile: res.profile,
       attendance: res.attendance,
@@ -1038,7 +1105,6 @@ function unlinkGuardianChild() {
   renderCurrentTab();
 }
 
-// Semak Pertindihan Tarikh Permohonan (ignoreRowNumber digunakan semasa Edit)
 function findOverlappingLeave(keluarIso, pulangIso, leavesList, ignoreRowNumber) {
   if (!keluarIso || !pulangIso || !Array.isArray(leavesList)) return null;
   return leavesList.find(l => {
@@ -1098,14 +1164,23 @@ function validateLeaveDatesLive(ignoreRowNumber) {
 
 function openLeaveRequestModal() {
   const { profile, leaves } = state.guardianChildData;
-  const todayIso = new Date().toISOString().split('T')[0];
+  if (state.branding.leaveEnabled === false) {
+    showToast("Permohonan balik kampung sedang ditutup (OFF) oleh Admin.");
+    return;
+  }
+  const activeCount = countActiveLeaves(leaves);
+  if (activeCount >= MAX_ACTIVE_LEAVES) {
+    showToast(`Had maksimum ${MAX_ACTIVE_LEAVES} permohonan aktif dalam satu-satu masa telah dicapai.`);
+    return;
+  }
 
+  const todayIso = new Date().toISOString().split('T')[0];
   const activeLeaves = (leaves || []).filter(l => String(l.status || "").toUpperCase() !== "DITOLAK" && l.tarikhKeluar && l.tarikhKeluar !== "-");
 
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-extrabold text-blue-950">Borang Balik Kampung</h3>
+        <h3 class="text-base font-extrabold text-blue-950">Borang Balik Kampung (${activeCount + 1}/${MAX_ACTIVE_LEAVES})</h3>
         <button onclick="closeModal()" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
 
@@ -1172,6 +1247,11 @@ async function submitLeaveRequest() {
     return;
   }
 
+  if (countActiveLeaves(leaves) >= MAX_ACTIVE_LEAVES) {
+    showToast(`Had maksimum ${MAX_ACTIVE_LEAVES} permohonan aktif dalam satu-satu masa telah dicapai.`);
+    return;
+  }
+
   const overlap = findOverlappingLeave(tarikhKeluar, tarikhPulang, leaves, null);
   if (overlap) {
     showToast(`Tarikh bertindih dengan Permohonan #${overlap.bil}.`);
@@ -1182,7 +1262,6 @@ async function submitLeaveRequest() {
   btn.disabled = true;
   btn.textContent = "Menghantar dengan pantas...";
 
-  // Hantar terus profil supaya pelayan tidak perlu membaca fail eHADIR semula (3x lebih pantas)
   const res = await callApi({
     action: 'submitLeave',
     email: profile.email,
@@ -1546,7 +1625,7 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN (SYARAT HARI BALIK KAMPUNG + TAJUK/LOGO + KELULUSAN)
+// 8. PANEL ADMIN / WARDEN (SUIS ON/OFF BUTTON + SYARAT HARI + TAJUK/LOGO + KELULUSAN)
 // ==========================================
 function renderAdmin(container) {
   if (!state.adminPass) {
@@ -1557,7 +1636,7 @@ function renderAdmin(container) {
         </div>
         <div>
           <h2 class="text-base font-extrabold text-blue-950">Panel Warden & Admin</h2>
-          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan syarat hari balik kampung, tajuk/logo sistem serta permohonan pulang.</p>
+          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan kawalan butang balik kampung, syarat hari, tajuk/logo serta permohonan.</p>
         </div>
         <input id="admin-pass-input" type="password" placeholder="Kata laluan Admin" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs text-center font-bold" />
         <button id="btn-admin-login" onclick="loginAdmin()" class="w-full py-3 bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow">
@@ -1570,16 +1649,54 @@ function renderAdmin(container) {
 
   const previewLogo = state.pendingLogoBase64 !== null ? state.pendingLogoBase64 : state.branding.logoBase64;
   const currentReqDays = state.branding.requiredDays || 3;
+  const isLeaveEnabled = state.branding.leaveEnabled !== false;
 
   container.innerHTML = `
     <div class="ios-card p-4 flex items-center justify-between border border-blue-100">
       <div>
         <h2 class="text-base font-extrabold text-blue-950">Panel Kawalan Warden</h2>
-        <p class="text-xs text-slate-500">Syarat Balik Kampung, Tetapan & Kelulusan</p>
+        <p class="text-xs text-slate-500">Kawalan Permohonan, Tetapan & Kelulusan</p>
       </div>
       <div class="flex gap-2">
         <button onclick="loadAdminLeaves()" class="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-xl">Refresh</button>
         <button onclick="logoutAdmin()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl">Kunci</button>
+      </div>
+    </div>
+
+    <!-- Suis Aktif / OFF Butang Permohonan Balik Kampung -->
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-xl ${isLeaveEnabled ? 'bg-blue-100 text-blue-600' : 'bg-rose-100 text-rose-600'} flex items-center justify-center shrink-0">
+            <i data-lucide="power" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-extrabold text-blue-950">Butang Permohonan Balik Kampung</h3>
+            <p class="text-[10px] text-slate-400">Aktifkan (ON) atau matikan (OFF) borang permohonan untuk semua penjaga</p>
+          </div>
+        </div>
+        <span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${
+          isLeaveEnabled ? 'bg-blue-600 text-white' : 'bg-rose-100 text-rose-700'
+        }">
+          ${isLeaveEnabled ? 'AKTIF (ON)' : 'TUTUP (OFF)'}
+        </span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button id="btn-leave-on" onclick="toggleAdminLeaveButton(true)" class="py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+          isLeaveEnabled
+            ? 'bg-blue-600 text-white shadow-sm'
+            : 'bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100'
+        }">
+          <i data-lucide="check-circle" class="w-4 h-4"></i> AKTIFKAN (ON)
+        </button>
+        <button id="btn-leave-off" onclick="toggleAdminLeaveButton(false)" class="py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+          !isLeaveEnabled
+            ? 'bg-rose-600 text-white shadow-sm'
+            : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+        }">
+          <i data-lucide="x-circle" class="w-4 h-4"></i> MATIKAN (OFF)
+        </button>
       </div>
     </div>
 
@@ -1682,6 +1799,24 @@ function renderAdmin(container) {
       `).join('')}
     </div>
   `;
+}
+
+async function toggleAdminLeaveButton(enableState) {
+  showToast(enableState ? "Mengaktifkan butang balik kampung..." : "Mematikan butang balik kampung...");
+  const res = await callApi({
+    action: 'adminToggleLeaveButton',
+    adminPass: state.adminPass,
+    leaveEnabled: enableState
+  });
+
+  if (res.status === 'success') {
+    state.branding.leaveEnabled = Boolean(res.leaveEnabled);
+    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+    renderCurrentTab();
+    showToast(res.message);
+  } else {
+    showToast(res.message || "Gagal mengemas kini status butang.");
+  }
 }
 
 async function saveAdminLeaveRule() {
@@ -1809,8 +1944,11 @@ async function loginAdmin() {
     state.adminLeaves = res.leaves || [];
     if (res.requiredDays) {
       state.branding.requiredDays = res.requiredDays;
-      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     }
+    if (res.leaveEnabled !== undefined) {
+      state.branding.leaveEnabled = Boolean(res.leaveEnabled);
+    }
+    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     state.pendingLogoBase64 = null;
     sessionStorage.setItem('easrama_admin_pass', pass);
     showToast("Log masuk Admin berjaya.");
@@ -1828,8 +1966,11 @@ async function loadAdminLeaves() {
     state.adminLeaves = res.leaves || [];
     if (res.requiredDays) {
       state.branding.requiredDays = res.requiredDays;
-      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     }
+    if (res.leaveEnabled !== undefined) {
+      state.branding.leaveEnabled = Boolean(res.leaveEnabled);
+    }
+    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     renderCurrentTab();
     showToast("Senarai dikemas kini.");
   }
