@@ -38,7 +38,7 @@ function triggerInstall() {
 // ==========================================
 // 2. KONFIGURASI GOOGLE APPS SCRIPT API
 // ==========================================
-const API_URL = "https://script.google.com/macros/s/AKfycbyZb6mY7gHFDEE4qk84nX255xsEH03HmZ-tJkEFL5zAxB6-KEwX0NARCpN1bVAsQWbFgw/exec";
+const API_URL = "[https://script.google.com/macros/s/AKfycbxF-MG_CvYMu0ma41e40zi3trb2o7GXmKP3U8WNu4R977g6LKg-IFFDXb8m6g0rNCa2Dw/exec](https://script.google.com/macros/s/AKfycbxF-MG_CvYMu0ma41e40zi3trb2o7GXmKP3U8WNu4R977g6LKg-IFFDXb8m6g0rNCa2Dw/exec)";const API_URL = "https://script.google.com/macros/s/AKfycbyZb6mY7gHFDEE4qk84nX255xsEH03HmZ-tJkEFL5zAxB6-KEwX0NARCpN1bVAsQWbFgw/exec";
 
 let state = {
   currentTab: 'home',
