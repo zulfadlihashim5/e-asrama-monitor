@@ -350,18 +350,33 @@ function resetAnalitikDateFilter() {
 }
 
 // ==========================================
-// 4. NAVIGASI & PAPARAN UTAMA (BAR NAVIGASI ASAL)
+// 4. NAVIGASI & PAPARAN UTAMA (UPGRADE MENU + HOME BULAT BIRU IKON PUTIH)
 // ==========================================
 function switchTab(tab) {
   state.currentTab = tab;
-  document.querySelectorAll('.nav-btn').forEach(btn => {
-    btn.classList.remove('text-blue-600');
-    btn.classList.add('text-slate-400');
+
+  // Gaya Menu Kiri & Kanan (Pil lembut biru untuk tab aktif)
+  ['pelajar', 'penjaga', 'analitik', 'admin'].forEach(t => {
+    const btn = document.getElementById(`nav-${t}`);
+    if (!btn) return;
+    if (t === tab) {
+      btn.className = "nav-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl bg-blue-50 text-blue-700 shadow-2xs transition-all duration-200";
+    } else {
+      btn.className = "nav-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-slate-400 hover:text-blue-600 transition-all duration-200";
+    }
   });
-  const activeBtn = document.getElementById(`nav-${tab}`);
-  if (activeBtn) {
-    activeBtn.classList.remove('text-slate-400');
-    activeBtn.classList.add('text-blue-600');
+
+  // Butang HOME Bulat Biru & Ikon Putih di Tengah
+  const homeCircle = document.getElementById('nav-home-circle');
+  const homeLabel = document.getElementById('nav-home-label');
+  if (homeCircle) {
+    if (tab === 'home') {
+      homeCircle.className = "w-14 h-14 rounded-full bg-gradient-to-b from-blue-500 to-blue-700 text-white flex items-center justify-center shadow-[0_8px_22px_rgba(29,78,216,0.48)] border-4 border-white ring-4 ring-blue-100 scale-105 transition-all duration-200";
+      if (homeLabel) homeLabel.className = "text-[10px] font-extrabold text-blue-700 tracking-wide mt-1";
+    } else {
+      homeCircle.className = "w-14 h-14 rounded-full bg-gradient-to-b from-blue-600 to-blue-800 text-white flex items-center justify-center shadow-[0_6px_16px_rgba(29,78,216,0.32)] border-4 border-white ring-2 ring-blue-50 transition-all duration-200";
+      if (homeLabel) homeLabel.className = "text-[10px] font-bold text-slate-500 tracking-wide mt-1";
+    }
   }
 
   const badges = {
