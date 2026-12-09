@@ -107,6 +107,27 @@ let state = {
 
 const MALAY_MONTHS_SHORT = ["Jan", "Feb", "Mac", "Apr", "Mei", "Jun", "Jul", "Ogos", "Sep", "Okt", "Nov", "Dis"];
 
+// Komponen Spinner & Animasi Pemprosesan Ringkas
+function getSpinnerSvg(sizeClass) {
+  const s = sizeClass || "w-4 h-4";
+  return `<svg class="${s} animate-spin inline-block shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>`;
+}
+
+function getLoadingCardHtml(titleText, subText) {
+  return `
+    <div class="p-3.5 rounded-2xl bg-blue-50/90 border border-blue-200 space-y-2 animate-pulse">
+      <div class="flex items-center gap-2.5 text-blue-800">
+        ${getSpinnerSvg("w-4 h-4 text-blue-600")}
+        <span class="text-xs font-extrabold">${titleText}</span>
+      </div>
+      <div class="w-full h-1.5 bg-blue-200/80 rounded-full overflow-hidden">
+        <div class="h-full w-2/3 bg-blue-600 rounded-full animate-pulse"></div>
+      </div>
+      ${subText ? `<p class="text-[10px] text-blue-700">${subText}</p>` : ''}
+    </div>
+  `;
+}
+
 function formatMalayDateLabel(rawStr, isoFallback) {
   const iso = (isoFallback && /^\d{4}-\d{2}-\d{2}$/.test(isoFallback)) ? isoFallback : "";
   let timePart = "";
@@ -487,7 +508,6 @@ function renderHome(container) {
   const isAdminLogged = Boolean(state.adminPass);
   const isLoggedIn = isStudentLogged || isGuardianLogged || isAdminLogged;
 
-  // JIKA PELAJAR, PENJAGA ATAU ADMIN TELAH LOGIN -> HIDE PAPARAN ASAL & PAPAR DASHBOARD PENGUMUMAN
   if (isLoggedIn) {
     let userLabel = "Pentadbir / Warden";
     let portalTarget = "admin";
@@ -510,7 +530,6 @@ function renderHome(container) {
     const announcements = Array.isArray(state.announcements) ? state.announcements : [];
 
     container.innerHTML = `
-      <!-- Kad Sambutan Ringkas Pengguna Aktif -->
       <div class="rounded-3xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-4 text-white shadow-md relative overflow-hidden">
         <div class="relative z-10 flex items-center justify-between gap-2">
           <div class="min-w-0">
@@ -532,7 +551,6 @@ function renderHome(container) {
         <i data-lucide="megaphone" class="w-28 h-28 text-white/10 absolute -right-3 -bottom-3"></i>
       </div>
 
-      <!-- DASHBOARD PENGUMUMAN RASMI -->
       <div class="ios-card p-4 space-y-3 border border-blue-100">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
@@ -576,7 +594,6 @@ function renderHome(container) {
     return;
   }
 
-  // PAPARAN ASAL SEBELUM LOG MASUK
   container.innerHTML = `
     <div class="rounded-3xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-5 text-white shadow-lg relative overflow-hidden">
       <div class="relative z-10">
@@ -663,7 +680,7 @@ function copyText(txt) {
 }
 
 // ==========================================
-// 5. PORTAL PELAJAR
+// 5. PORTAL PELAJAR (DENGAN ANIMASI SPINNER LOG MASUK)
 // ==========================================
 function renderPelajar(container) {
   if (!state.studentData) {
@@ -687,13 +704,16 @@ function renderPelajar(container) {
 
           <div>
             <label class="text-xs font-bold text-slate-700 block mb-1">Kata Laluan</label>
-            <input id="login-pass" type="password" placeholder="Masukkan kata laluan (atau set baharu)" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
+            <input id="login-pass" type="password" placeholder="Masukkan kata laluan (atau set baharu)" onkeydown="if(event.key==='Enter') handleStudentLogin()" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
             <p class="text-[10px] text-slate-400 mt-1">*Jika log masuk kali pertama, kata laluan ini akan disimpan terus dalam sPASSWORD.</p>
           </div>
 
-          <button id="btn-student-login" onclick="handleStudentLogin()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md active:scale-98 transition">
-            Log Masuk / Set Kata Laluan
+          <button id="btn-student-login" onclick="handleStudentLogin()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
+            <span>Log Masuk / Set Kata Laluan</span>
           </button>
+
+          <!-- Kotak Animasi Pemprosesan Log Masuk -->
+          <div id="student-login-loader" class="hidden"></div>
 
           <div class="pt-1 text-center">
             <button onclick="openForgotPasswordModal()" class="text-xs font-bold text-blue-600 hover:underline">
@@ -829,13 +849,16 @@ async function handleStudentLogin() {
   }
 
   const btn = document.getElementById('btn-student-login');
+  const loader = document.getElementById('student-login-loader');
   btn.disabled = true;
-  btn.textContent = "Menyemak Pangkalan Data...";
+  btn.classList.add('opacity-80', 'cursor-not-allowed');
+  btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Mengesahkan Akaun...</span>`;
+  if (loader) {
+    loader.innerHTML = getLoadingCardHtml("Menyemak ID DELIMa & Rekod Kehadiran...", "Sila tunggu sebentar, sistem sedang menyambung ke pangkalan data.");
+    loader.classList.remove('hidden');
+  }
 
   const res = await callApi({ action: 'studentLogin', email, password });
-
-  btn.disabled = false;
-  btn.textContent = "Log Masuk / Set Kata Laluan";
 
   if (res.status === 'success') {
     if (res.eligibility && res.eligibility.requiredDays) {
@@ -867,6 +890,10 @@ async function handleStudentLogin() {
     showToast("Log masuk berjaya!");
     renderCurrentTab();
   } else {
+    btn.disabled = false;
+    btn.classList.remove('opacity-80', 'cursor-not-allowed');
+    btn.innerHTML = `<span>Log Masuk / Set Kata Laluan</span>`;
+    if (loader) loader.classList.add('hidden');
     showToast(res.message || "Gagal log masuk.");
   }
 }
@@ -922,7 +949,7 @@ function openForgotPasswordModal() {
       </div>
       <p class="text-xs text-slate-600">Masukkan e-mel ID DELIMa anda. Kod pengesahan (OTP) 6-digit akan dihantar terus ke peti masuk e-mel DELIMa anda.</p>
       <input id="reset-email" type="email" placeholder="m-xxxxxxx@moe-dl.edu.my" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs" />
-      <button id="btn-send-otp" onclick="sendResetEmail()" class="w-full py-2.5 bg-blue-600 text-white font-bold text-xs rounded-xl">Hantar Kod OTP ke E-mel DELIMa</button>
+      <button id="btn-send-otp" onclick="sendResetEmail()" class="w-full py-2.5 bg-blue-600 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2">Hantar Kod OTP ke E-mel DELIMa</button>
     </div>
   `);
 }
@@ -935,7 +962,7 @@ async function sendResetEmail() {
   }
   const btn = document.getElementById('btn-send-otp');
   btn.disabled = true;
-  btn.textContent = "Menghantar e-mel...";
+  btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menghantar kod OTP...</span>`;
 
   const res = await callApi({ action: 'sendResetOtp', email });
   if (res.status !== 'success') {
@@ -947,8 +974,9 @@ async function sendResetEmail() {
 
   openModal(`
     <div class="space-y-3">
-      <div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
-        <strong>E-mel Dihantar!</strong> Sila semak peti masuk <strong>${email}</strong> untuk mendapatkan kod OTP 6-digit.
+      <div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 space-y-1">
+        <p><strong>E-mel Dihantar!</strong> Sila semak peti masuk <strong>${email}</strong> untuk mendapatkan kod OTP 6-digit.</p>
+        <p class="text-[11px] text-blue-700 font-semibold">*Nota: Jika tiada di Inbox, sila semak folder <strong>Spam</strong>.</p>
       </div>
       <div>
         <label class="text-xs font-bold text-slate-700 block mb-1">Kod OTP (Dari E-mel)</label>
@@ -958,7 +986,7 @@ async function sendResetEmail() {
         <label class="text-xs font-bold text-slate-700 block mb-1">Kata Laluan Baharu</label>
         <input id="reset-new-pass" type="password" placeholder="Masukkan kata laluan baharu" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs" />
       </div>
-      <button id="btn-confirm-reset" onclick="confirmResetPassword('${email}')" class="w-full py-2.5 bg-blue-700 text-white font-bold text-xs rounded-xl">Simpan Kata Laluan Baharu</button>
+      <button id="btn-confirm-reset" onclick="confirmResetPassword('${email}')" class="w-full py-2.5 bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2">Simpan Kata Laluan Baharu</button>
     </div>
   `);
 }
@@ -972,7 +1000,7 @@ async function confirmResetPassword(email) {
   }
   const btn = document.getElementById('btn-confirm-reset');
   btn.disabled = true;
-  btn.textContent = "Menyimpan...";
+  btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menyimpan kata laluan...</span>`;
 
   const res = await callApi({ action: 'resetPassword', email, otp, newPassword });
   if (res.status === 'success') {
@@ -986,7 +1014,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA
+// 6. PORTAL PENJAGA (DENGAN ANIMASI SPINNER PAUTAN ANAK)
 // ==========================================
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
@@ -1013,9 +1041,11 @@ function renderPenjaga(container) {
         </div>
 
         <div class="flex gap-2">
-          <input id="manual-qr-email" type="email" placeholder="ID DELIMa anak (m-xxxx@moe-dl.edu.my)" class="flex-1 px-3 py-2.5 rounded-xl border border-blue-200 text-xs" />
-          <button id="btn-link-manual" onclick="linkChildByEmail()" class="bg-blue-700 text-white text-xs font-bold px-4 rounded-xl">Paut</button>
+          <input id="manual-qr-email" type="email" onkeydown="if(event.key==='Enter') linkChildByEmail()" placeholder="ID DELIMa anak (m-xxxx@moe-dl.edu.my)" class="flex-1 px-3 py-2.5 rounded-xl border border-blue-200 text-xs" />
+          <button id="btn-link-manual" onclick="linkChildByEmail()" class="bg-blue-700 text-white text-xs font-bold px-4 rounded-xl flex items-center justify-center gap-1.5">Paut</button>
         </div>
+
+        <div id="guardian-link-loader" class="hidden text-left"></div>
       </div>
     `;
     return;
@@ -1205,7 +1235,17 @@ async function linkChildWithEmailValue(email) {
     showToast("Sila masukkan ID DELIMa pelajar.");
     return;
   }
-  showToast("Menyemak maklumat pelajar & kelayakan...");
+  const btn = document.getElementById('btn-link-manual');
+  const loader = document.getElementById('guardian-link-loader');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = getSpinnerSvg("w-4 h-4 text-white");
+  }
+  if (loader) {
+    loader.innerHTML = getLoadingCardHtml("Memautkan Akaun Anak...", "Sedang menyemak profil dan kelayakan balik kampung.");
+    loader.classList.remove('hidden');
+  }
+
   const res = await callApi({ action: 'guardianAccess', email });
   if (res.status === 'success') {
     if (res.eligibility && res.eligibility.requiredDays) {
@@ -1235,12 +1275,18 @@ async function linkChildWithEmailValue(email) {
     showToast(`Berjaya dipautkan dengan ${res.profile.nama}`);
     renderCurrentTab();
   } else {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Paut";
+    }
+    if (loader) loader.classList.add('hidden');
     showToast(res.message || "Maklumat pelajar tidak dijumpai.");
   }
 }
 
 async function refreshGuardianData() {
   if (!state.guardianChildData) return;
+  showToast("Mengemas kini rekod anak...");
   await linkChildWithEmailValue(state.guardianChildData.profile.email);
 }
 
@@ -1369,7 +1415,7 @@ function openLeaveRequestModal() {
 
         <div id="leave-date-warning" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700 flex items-center gap-2"></div>
 
-        <button id="btn-submit-leave" onclick="submitLeaveRequest()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow transition">
+        <button id="btn-submit-leave" onclick="submitLeaveRequest()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-2 transition">
           Hantar Permohonan Balik Kampung
         </button>
       </div>
@@ -1405,7 +1451,7 @@ async function submitLeaveRequest() {
 
   const btn = document.getElementById('btn-submit-leave');
   btn.disabled = true;
-  btn.textContent = "Menghantar dengan pantas...";
+  btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menghantar permohonan...</span>`;
 
   const res = await callApi({
     action: 'submitLeave',
@@ -1479,7 +1525,7 @@ function openEditLeaveModal(rowNumber, currentKeluarIso, currentPulangIso, bil) 
 
         <div id="leave-date-warning" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700 flex items-center gap-2"></div>
 
-        <button id="btn-submit-leave" onclick="submitEditLeave(${rowNumber})" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow transition">
+        <button id="btn-submit-leave" onclick="submitEditLeave(${rowNumber})" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-2 transition">
           Simpan Perubahan Tarikh
         </button>
       </div>
@@ -1509,7 +1555,7 @@ async function submitEditLeave(rowNumber) {
 
   const btn = document.getElementById('btn-submit-leave');
   btn.disabled = true;
-  btn.textContent = "Menyimpan perubahan...";
+  btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menyimpan perubahan...</span>`;
 
   const res = await callApi({
     action: 'editLeave',
@@ -1550,7 +1596,7 @@ function confirmDeleteLeave(rowNumber, bil) {
       </p>
       <div class="grid grid-cols-2 gap-2 pt-1">
         <button onclick="closeModal()" class="py-2.5 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold">Batal</button>
-        <button id="btn-confirm-delete-leave" onclick="executeDeleteLeave(${rowNumber})" class="py-2.5 bg-rose-600 text-white rounded-xl text-xs font-extrabold">Ya, Padam</button>
+        <button id="btn-confirm-delete-leave" onclick="executeDeleteLeave(${rowNumber})" class="py-2.5 bg-rose-600 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5">Ya, Padam</button>
       </div>
     </div>
   `);
@@ -1561,7 +1607,7 @@ async function executeDeleteLeave(rowNumber) {
   const btn = document.getElementById('btn-confirm-delete-leave');
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "Memadam...";
+    btn.innerHTML = `${getSpinnerSvg("w-3.5 h-3.5 text-white")} <span>Memadam...</span>`;
   }
 
   const res = await callApi({
@@ -1764,7 +1810,7 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN (PENGESAHAN PUKAL + PENGURUSAN PENGUMUMAN + TETAPAN)
+// 8. PANEL ADMIN / WARDEN (DENGAN ANIMASI SPINNER LOG MASUK ADMIN)
 // ==========================================
 function setAdminLeaveFilter(filterMode) {
   state.adminLeaveFilter = filterMode;
@@ -1782,10 +1828,11 @@ function renderAdmin(container) {
           <h2 class="text-base font-extrabold text-blue-950">Panel Warden & Admin</h2>
           <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan pengumuman, pengesahan balik kampung, syarat hari, serta tajuk/logo sistem.</p>
         </div>
-        <input id="admin-pass-input" type="password" placeholder="Kata laluan Admin" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs text-center font-bold" />
-        <button id="btn-admin-login" onclick="loginAdmin()" class="w-full py-3 bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow">
-          Buka Panel Admin
+        <input id="admin-pass-input" type="password" onkeydown="if(event.key==='Enter') loginAdmin()" placeholder="Kata laluan Admin" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs text-center font-bold" />
+        <button id="btn-admin-login" onclick="loginAdmin()" class="w-full py-3 bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-2">
+          <span>Buka Panel Admin</span>
         </button>
+        <div id="admin-login-loader" class="hidden text-left"></div>
       </div>
     `;
     return;
@@ -1821,7 +1868,7 @@ function renderAdmin(container) {
       </div>
     </div>
 
-    <!-- BORANG PENGUMUMAN ADMIN (DIPAPARKAN DI DASHBOARD PENGUMUMAN HOME) -->
+    <!-- BORANG PENGUMUMAN ADMIN -->
     <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
@@ -1887,7 +1934,7 @@ function renderAdmin(container) {
       ` : ''}
     </div>
 
-    <!-- SENARAI PERMOHONAN BALIK KAMPUNG + PENGESAHAN PUKAL + PENAPIS BELUM LULUS / TELAH LULUS -->
+    <!-- SENARAI PERMOHONAN BALIK KAMPUNG + PENGESAHAN PUKAL -->
     <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-center justify-between gap-2">
         <div>
@@ -2007,7 +2054,7 @@ function renderAdmin(container) {
       </div>
     </div>
 
-    <!-- Tetapan Syarat Bilangan Hari Berturut-Turut 'ADA' untuk Balik Kampung -->
+    <!-- Tetapan Syarat Bilangan Hari Berturut-Turut 'ADA' -->
     <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-center gap-2">
         <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
@@ -2089,7 +2136,7 @@ async function publishAdminAnnouncement() {
 
   const btn = document.getElementById('btn-publish-ann');
   btn.disabled = true;
-  btn.textContent = "Menerbitkan pengumuman...";
+  btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menerbitkan pengumuman...</span>`;
 
   const res = await callApi({
     action: 'adminAddAnnouncement',
@@ -2146,7 +2193,7 @@ function confirmBulkApproveLeaves(pendingCount) {
       </p>
       <div class="grid grid-cols-2 gap-2 pt-1">
         <button onclick="closeModal()" class="py-2.5 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold">Batal</button>
-        <button id="btn-confirm-bulk-approve" onclick="executeBulkApproveLeaves()" class="py-2.5 bg-blue-600 text-white rounded-xl text-xs font-extrabold">Ya, Luluskan Semua</button>
+        <button id="btn-confirm-bulk-approve" onclick="executeBulkApproveLeaves()" class="py-2.5 bg-blue-600 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5">Ya, Luluskan Semua</button>
       </div>
     </div>
   `);
@@ -2156,7 +2203,7 @@ async function executeBulkApproveLeaves() {
   const btn = document.getElementById('btn-confirm-bulk-approve');
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "Mengesahkan...";
+    btn.innerHTML = `${getSpinnerSvg("w-3.5 h-3.5 text-white")} <span>Mengesahkan...</span>`;
   }
 
   const res = await callApi({
@@ -2210,7 +2257,7 @@ async function saveAdminLeaveRule() {
 
   const btn = document.getElementById('btn-save-leave-rule');
   btn.disabled = true;
-  btn.textContent = "Menyimpan...";
+  btn.innerHTML = `${getSpinnerSvg("w-3.5 h-3.5 text-white")} <span>Simpan...</span>`;
 
   const res = await callApi({
     action: 'adminSaveLeaveRule',
@@ -2279,7 +2326,7 @@ async function saveAdminBranding() {
 
   const btn = document.getElementById('btn-save-branding');
   btn.disabled = true;
-  btn.textContent = "Menyimpan Tetapan...";
+  btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menyimpan Tetapan...</span>`;
 
   const res = await callApi({
     action: 'adminSaveBranding',
@@ -2312,13 +2359,16 @@ async function loginAdmin() {
   }
 
   const btn = document.getElementById('btn-admin-login');
+  const loader = document.getElementById('admin-login-loader');
   btn.disabled = true;
-  btn.textContent = "Mengesahkan...";
+  btn.classList.add('opacity-80', 'cursor-not-allowed');
+  btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Mengesahkan Admin...</span>`;
+  if (loader) {
+    loader.innerHTML = getLoadingCardHtml("Membuka Panel Kawalan Warden...", "Sedang memuatkan senarai permohonan dan pengumuman.");
+    loader.classList.remove('hidden');
+  }
 
   const res = await callApi({ action: 'adminGetLeaves', adminPass: pass });
-
-  btn.disabled = false;
-  btn.textContent = "Buka Panel Admin";
 
   if (res.status === 'success') {
     state.adminPass = pass;
@@ -2340,6 +2390,10 @@ async function loginAdmin() {
     showToast("Log masuk Admin berjaya.");
     renderCurrentTab();
   } else {
+    btn.disabled = false;
+    btn.classList.remove('opacity-80', 'cursor-not-allowed');
+    btn.innerHTML = `<span>Buka Panel Admin</span>`;
+    if (loader) loader.classList.add('hidden');
     showToast(res.message || "Kata laluan Admin salah!");
   }
 }
