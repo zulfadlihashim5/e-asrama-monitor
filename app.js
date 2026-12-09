@@ -83,6 +83,7 @@ function markAsInstalledManual() {
 const API_URL = "https://script.google.com/macros/s/AKfycbxF-MG_CvYMu0ma41e40zi3trb2o7GXmKP3U8WNu4R977g6LKg-IFFDXb8m6g0rNCa2Dw/exec";
 const DEFAULT_SYSTEM_TITLE = "SISTEM KEHADIRAN KOLEJ KEDIAMAN KOLEJ VOKASIONAL KERIAN";
 const MAX_ACTIVE_LEAVES = 2;
+const MAX_RECENT_ANALITIK_DAYS = 20;
 
 let state = {
   currentTab: 'home',
@@ -98,8 +99,6 @@ let state = {
   studentProfileExpanded: false,
   guardianChildData: JSON.parse(localStorage.getItem('easrama_guardian_data')) || null,
   guardianCheckingEligibility: false,
-  analitikStartDate: '',
-  analitikEndDate: '',
   adminPass: sessionStorage.getItem('easrama_admin_pass') || null,
   adminLeaves: JSON.parse(sessionStorage.getItem('easrama_admin_leaves')) || [],
   adminSection: 'LEAVES',
@@ -311,7 +310,7 @@ function evaluateConsecutiveAdaEligibility(dataObj) {
 
   const rawRecords = dataObj && Array.isArray(dataObj.rawAttendance) ? dataObj.rawAttendance : [];
   const summaryRecords = dataObj && Array.isArray(dataObj.attendance) ? dataObj.attendance : [];
-  const sourceList = rawRecords.length > 0 ? rawRecords : summaryRecords;
+  const sourceList = (rawRecords.length > 0 ? rawRecords : summaryRecords).slice(0, MAX_RECENT_ANALITIK_DAYS);
 
   let consecutiveCount = 0;
 
@@ -342,10 +341,11 @@ function countActiveLeaves(leavesList) {
 }
 
 function getAttendanceRate(attendanceList) {
-  if (!attendanceList || attendanceList.length === 0) return 0;
-  let totalSlots = attendanceList.length * 2;
+  const list = Array.isArray(attendanceList) ? attendanceList.slice(0, MAX_RECENT_ANALITIK_DAYS) : [];
+  if (list.length === 0) return 0;
+  let totalSlots = list.length * 2;
   let attended = 0;
-  attendanceList.forEach(r => {
+  list.forEach(r => {
     const p = (r.pagi || "").toUpperCase();
     const m = (r.malam || "").toUpperCase();
     if (!p.includes('TIDAK HADIR') && !p.includes('GAGAL')) attended++;
@@ -423,22 +423,6 @@ function renderCombinedAttendanceCardHtml(r) {
       </div>
     </div>
   `;
-}
-
-function setAnalitikStartDate(val) {
-  state.analitikStartDate = val;
-  renderCurrentTab();
-}
-
-function setAnalitikEndDate(val) {
-  state.analitikEndDate = val;
-  renderCurrentTab();
-}
-
-function resetAnalitikDateFilter() {
-  state.analitikStartDate = '';
-  state.analitikEndDate = '';
-  renderCurrentTab();
 }
 
 // ==========================================
@@ -686,7 +670,7 @@ function copyText(txt) {
 }
 
 // ==========================================
-// 5. PORTAL PELAJAR (BUTTON PROFILE + URUTAN 1. PERMOHONAN, 2. DISIPLIN, 3. QR)
+// 5. PORTAL PELAJAR
 // ==========================================
 function toggleStudentProfilePanel() {
   state.studentProfileExpanded = !state.studentProfileExpanded;
@@ -940,8 +924,6 @@ async function handleStudentLogin() {
       state.guardianChildData = { ...state.studentData };
       localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
     }
-    state.analitikStartDate = '';
-    state.analitikEndDate = '';
     sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
     showToast("Log masuk berjaya!");
     renderCurrentTab();
@@ -992,8 +974,6 @@ async function refreshStudentData() {
 function logoutStudent() {
   state.studentData = null;
   state.studentProfileExpanded = false;
-  state.analitikStartDate = '';
-  state.analitikEndDate = '';
   sessionStorage.removeItem('easrama_student_data');
   switchTab('home');
 }
@@ -1739,7 +1719,7 @@ async function executeDeleteLeave(rowNumber) {
 }
 
 // ==========================================
-// 7. TAB ANALITIK (PAPARAN RINGKASAN ANALITIK DIPERKEMAS)
+// 7. TAB ANALITIK (20 TARIKH TERKINI SAHAJA & RINGKAS)
 // ==========================================
 function renderAnalitik(container) {
   const activeRecord = state.studentData || state.guardianChildData;
@@ -1762,126 +1742,62 @@ function renderAnalitik(container) {
     return;
   }
 
-  const { profile, attendance, rawAttendance } = activeRecord;
-  const overallRate = getAttendanceRate(attendance);
+  const { profile, rawAttendance } = activeRecord;
   const elig = evaluateConsecutiveAdaEligibility(activeRecord);
 
-  const records = Array.isArray(rawAttendance) ? rawAttendance : [];
-  const start = state.analitikStartDate;
-  const end = state.analitikEndDate;
-  const isFiltered = Boolean(start || end);
+  const allRecords = Array.isArray(rawAttendance) ? rawAttendance : [];
+  const recentRecords = allRecords.slice(0, MAX_RECENT_ANALITIK_DAYS);
 
-  const filteredRecords = records.filter(r => {
-    const d = r.isoDate || "";
-    if (!d) return false;
-    if (start && d < start) return false;
-    if (end && d > end) return false;
-    return true;
-  });
-
-  const totalDays = filteredRecords.length;
-  const fullAdaDays = filteredRecords.filter(r => r.overallStatus === 'ADA' || (r.pagiHadir && r.malamHadir)).length;
-  const pagiHadirCount = filteredRecords.filter(r => r.pagiHadir).length;
-  const malamHadirCount = filteredRecords.filter(r => r.malamHadir).length;
+  const totalDays = recentRecords.length;
+  const fullAdaDays = recentRecords.filter(r => r.overallStatus === 'ADA' || (r.pagiHadir && r.malamHadir)).length;
+  const pagiHadirCount = recentRecords.filter(r => r.pagiHadir).length;
+  const malamHadirCount = recentRecords.filter(r => r.malamHadir).length;
   const totalAttendedSlots = pagiHadirCount + malamHadirCount;
   const totalSlots = totalDays * 2;
-  const tidakHadirCount = filteredRecords.filter(r => !r.pagiHadir || !r.malamHadir).length;
-  const filteredRate = totalSlots > 0
+  const recentRate = totalSlots > 0
     ? Math.round((totalAttendedSlots / totalSlots) * 100)
     : 0;
 
-  let rangeBadgeText = "Semua Tarikh";
-  if (start && end) rangeBadgeText = `${start} → ${end}`;
-  else if (start) rangeBadgeText = `Dari ${start}`;
-  else if (end) rangeBadgeText = `Hingga ${end}`;
-
   container.innerHTML = `
-    <div class="ios-card p-4 space-y-3 border border-blue-100">
-      <div class="flex items-center justify-between">
-        <div>
-          <h2 class="text-base font-extrabold text-blue-950">Analitik Kehadiran DELIMa</h2>
-          <p class="text-xs text-slate-500">${profile.nama} (${profile.kelas})</p>
-        </div>
-        <span class="text-sm font-extrabold px-3 py-1 rounded-xl ${!elig.eligible ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-800'}">
-          ${overallRate}%
-        </span>
+    <div class="ios-card p-4 flex items-center justify-between border border-blue-100">
+      <div>
+        <h2 class="text-base font-extrabold text-blue-950">Analitik Kehadiran DELIMa</h2>
+        <p class="text-xs text-slate-500">${profile.nama} (${profile.kelas})</p>
       </div>
+      <span class="text-sm font-extrabold px-3 py-1 rounded-xl ${!elig.eligible ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-800'}">
+        ${recentRate}%
+      </span>
     </div>
 
     <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <h3 class="text-base font-extrabold text-blue-950">Kehadiran Pagi & Malam</h3>
-          <p class="text-[10px] text-slate-400">Terkini di atas • Paparan: ${filteredRecords.length} daripada ${records.length} hari</p>
+          <h3 class="text-base font-extrabold text-blue-950">20 Tarikh Kehadiran Terkini</h3>
+          <p class="text-[10px] text-slate-400">Paparan ${totalDays} hari terkini bagi pelajar ini</p>
         </div>
-        <button onclick="resetAnalitikDateFilter()" class="text-[11px] font-extrabold px-3 py-1.5 rounded-xl transition shrink-0 ${
-          !isFiltered ? 'bg-blue-600 text-white shadow-xs' : 'bg-blue-900 text-white hover:bg-blue-800'
+        <span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${
+          elig.eligible ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
         }">
-          Semua Tarikh
-        </button>
+          ${elig.eligible ? 'Layak' : 'Belum Layak'} (${elig.consecutiveDays}/${elig.requiredDays}h ADA)
+        </span>
       </div>
 
-      <div class="bg-blue-50/60 p-3 rounded-2xl border border-blue-100 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-[11px] font-bold text-blue-900 flex items-center gap-1.5">
-            <i data-lucide="calendar-range" class="w-3.5 h-3.5 text-blue-600"></i> Tapis Mengikut Tempoh Tarikh
-          </span>
-          <span class="text-[10px] font-extrabold text-blue-700 bg-white border border-blue-200 px-2 py-0.5 rounded-full">
-            ${rangeBadgeText}
-          </span>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="text-[10px] font-bold text-slate-500 block mb-1">Tarikh Mula</label>
-            <input
-              type="date"
-              value="${start}"
-              onchange="setAnalitikStartDate(this.value)"
-              class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
-            />
-          </div>
-          <div>
-            <label class="text-[10px] font-bold text-slate-500 block mb-1">Tarikh Akhir</label>
-            <input
-              type="date"
-              value="${end}"
-              onchange="setAnalitikEndDate(this.value)"
-              class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
-            />
-          </div>
-        </div>
-      </div>
-
-      <!-- KAD RINGKASAN ANALISIS KEHADIRAN DIPERKEMAS -->
       <div class="rounded-2xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-3.5 text-white space-y-3 shadow-sm">
         <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5">
-            <i data-lucide="pie-chart" class="w-4 h-4 text-blue-200"></i>
-            <span class="text-xs font-extrabold tracking-tight">Ringkasan Analisis Kehadiran</span>
-          </div>
+          <span class="text-xs font-extrabold">Ringkasan (${totalDays} Hari Terkini)</span>
           <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-white text-blue-800 shrink-0">
-            ${filteredRate}% Hadir
-          </span>
-        </div>
-
-        <div class="flex items-center justify-between gap-2 bg-white/10 border border-white/15 rounded-xl px-2.5 py-2 text-[10px]">
-          <span class="text-blue-100">Slot Hadir: <strong>${totalAttendedSlots}/${totalSlots}</strong> • Lengkap ADA: <strong>${fullAdaDays}/${totalDays} hari</strong></span>
-          <span class="font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
-            elig.eligible ? 'bg-blue-400/30 text-white' : 'bg-rose-500/30 text-rose-100'
-          }">
-            ${elig.eligible ? 'Layak' : 'Belum Layak'} (${elig.consecutiveDays}/${elig.requiredDays}h ADA)
+            ${recentRate}% Hadir
           </span>
         </div>
 
         <div class="w-full h-2 bg-white/20 rounded-full overflow-hidden">
-          <div class="h-full bg-white rounded-full transition-all duration-300" style="width: ${filteredRate}%"></div>
+          <div class="h-full bg-white rounded-full transition-all duration-300" style="width: ${recentRate}%"></div>
         </div>
 
         <div class="grid grid-cols-4 gap-1.5 text-center">
           <div class="bg-white/15 rounded-xl p-2">
             <p class="text-sm font-extrabold text-white">${totalDays}</p>
-            <p class="text-[9px] font-semibold text-blue-100 leading-tight mt-0.5">Jumlah Hari</p>
+            <p class="text-[9px] font-semibold text-blue-100 leading-tight mt-0.5">Hari Terkini</p>
           </div>
           <div class="bg-white text-blue-900 rounded-xl p-2 shadow-xs">
             <p class="text-sm font-extrabold text-blue-700">${fullAdaDays}</p>
@@ -1896,31 +1812,12 @@ function renderAnalitik(container) {
             <p class="text-[9px] font-semibold text-blue-100 leading-tight mt-0.5">Sesi Malam</p>
           </div>
         </div>
-
-        <p class="text-[10px] text-blue-100/90 leading-snug">
-          *Peratusan dikira daripada jumlah slot sesi Pagi &amp; Malam hadir (${totalAttendedSlots} daripada ${totalSlots} slot). Kelayakan balik kampung memerlukan <strong>${elig.requiredDays} hari berturut-turut 'ADA'</strong> (semasa: <strong>${elig.consecutiveDays} hari</strong>).
-        </p>
-
-        ${tidakHadirCount > 0 ? `
-          <p class="text-[10px] text-amber-200 font-semibold flex items-center gap-1 pt-0.5">
-            <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i>
-            Terdapat ${tidakHadirCount} hari tidak lengkap / tidak hadir dalam tempoh ini.
-          </p>
-        ` : `
-          <p class="text-[10px] text-blue-100 font-semibold flex items-center gap-1 pt-0.5">
-            <i data-lucide="check-circle" class="w-3.5 h-3.5 shrink-0"></i>
-            Cemerlang! Kehadiran pagi & malam penuh dalam tempoh ini.
-          </p>
-        `}
       </div>
 
       <div class="space-y-2.5">
-        ${filteredRecords.length === 0 ? `
-          <div class="text-center py-6 space-y-1">
-            <p class="text-xs font-bold text-slate-500">Tiada rekod kehadiran dijumpai dalam tempoh tarikh yang dipilih.</p>
-            <p class="text-[10px] text-slate-400">Tekan butang <strong>Semua Tarikh</strong> di atas untuk melihat keseluruhan rekod.</p>
-          </div>
-        ` : filteredRecords.map(r => renderCombinedAttendanceCardHtml(r)).join('')}
+        ${recentRecords.length === 0 ? `
+          <p class="text-xs text-slate-400 text-center py-6">Tiada rekod kehadiran direkodkan untuk pelajar ini.</p>
+        ` : recentRecords.map(r => renderCombinedAttendanceCardHtml(r)).join('')}
       </div>
     </div>
   `;
