@@ -101,7 +101,7 @@ let state = {
   analitikEndDate: '',
   adminPass: sessionStorage.getItem('easrama_admin_pass') || null,
   adminLeaves: JSON.parse(sessionStorage.getItem('easrama_admin_leaves')) || [],
-  adminSection: 'LEAVES', // 'LEAVES' | 'ANNOUNCEMENTS' | 'SETTINGS'
+  adminSection: 'LEAVES',
   adminLeaveFilter: 'PENDING',
   html5QrScanner: null,
   isLoading: false
@@ -225,6 +225,7 @@ async function syncGuardianDataSilent() {
         attendance: res.attendance,
         rawAttendance: res.rawAttendance || [],
         eligibility: res.eligibility || null,
+        disiplin: res.disiplin || null,
         leaves: res.leaves
       };
       localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
@@ -1014,7 +1015,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA
+// 6. PORTAL PENJAGA (SEMAKAN SEKATAN sDISIPLIN + KELAYAKAN + KUOTA 2)
 // ==========================================
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
@@ -1053,12 +1054,32 @@ function renderPenjaga(container) {
 
   const { profile, leaves } = state.guardianChildData;
   const elig = evaluateConsecutiveAdaEligibility(state.guardianChildData);
+  const disp = typeof getStudentDisiplinInfo === 'function'
+    ? getStudentDisiplinInfo(state.guardianChildData)
+    : { blocked: false, status: 'TIADA REKOD', catatan: '' };
   const activeCount = countActiveLeaves(leaves);
   const isLeaveEnabled = state.branding.leaveEnabled !== false;
   const reachedQuota = activeCount >= MAX_ACTIVE_LEAVES;
 
   let actionBoxHtml = "";
-  if (!isLeaveEnabled) {
+  if (disp.blocked) {
+    actionBoxHtml = `
+      <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-rose-700">
+            <i data-lucide="shield-ban" class="w-5 h-5 shrink-0"></i>
+            <h4 class="text-xs font-extrabold">Disekat Atas Rekod Disiplin</h4>
+          </div>
+          <span class="text-[10px] font-extrabold bg-rose-600 text-white px-2 py-0.5 rounded-full shrink-0">
+            DISEKAT
+          </span>
+        </div>
+        <p class="text-[11px] text-rose-700 leading-relaxed">
+          Permohonan balik kampung disekat kerana anak anda mempunyai rekod dalam <strong>sDISIPLIN</strong>: <strong>${disp.catatan || 'Kesalahan Disiplin'}</strong>.
+        </p>
+      </div>
+    `;
+  } else if (!isLeaveEnabled) {
     actionBoxHtml = `
       <div class="p-4 rounded-2xl bg-slate-100 border border-slate-200 space-y-1.5">
         <div class="flex items-center gap-2 text-slate-700">
@@ -1276,6 +1297,7 @@ async function linkChildWithEmailValue(email) {
       attendance: res.attendance || [],
       rawAttendance: res.rawAttendance || [],
       eligibility: res.eligibility || null,
+      disiplin: res.disiplin || null,
       leaves: res.leaves || []
     };
     localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
@@ -1369,6 +1391,14 @@ function validateLeaveDatesLive(ignoreRowNumber) {
 
 function openLeaveRequestModal() {
   const { profile, leaves } = state.guardianChildData;
+  const disp = typeof getStudentDisiplinInfo === 'function'
+    ? getStudentDisiplinInfo(state.guardianChildData)
+    : { blocked: false, catatan: '' };
+
+  if (disp.blocked) {
+    showToast(`Permohonan balik kampung disekat atas rekod disiplin (${disp.catatan || 'DISEKAT'}).`);
+    return;
+  }
   if (state.branding.leaveEnabled === false) {
     showToast("Permohonan balik kampung sedang ditutup (OFF) oleh Admin.");
     return;
@@ -1824,11 +1854,14 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN (PEMBAHAGIAN 3 SECTION: PERMOHONAN, PENGUMUMAN, SETTING)
+// 8. PANEL ADMIN / WARDEN (4 PILIHAN: PERMOHONAN, PENGUMUMAN, DISIPLIN, SETTING)
 // ==========================================
 function setAdminSection(sectionName) {
   state.adminSection = sectionName;
   renderCurrentTab();
+  if (sectionName === 'DISIPLIN' && typeof loadAdminDisiplin === 'function') {
+    loadAdminDisiplin();
+  }
 }
 
 function setAdminLeaveFilter(filterMode) {
@@ -1845,7 +1878,7 @@ function renderAdmin(container) {
         </div>
         <div>
           <h2 class="text-base font-extrabold text-blue-950">Panel Warden & Admin</h2>
-          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan pengumuman, pengesahan balik kampung, syarat hari, serta tajuk/logo sistem.</p>
+          <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan pentadbir untuk menguruskan pengumuman, pengesahan balik kampung, disiplin, serta tetapan sistem.</p>
         </div>
         <input id="admin-pass-input" type="password" onkeydown="if(event.key==='Enter') loginAdmin()" placeholder="Kata laluan Admin" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs text-center font-bold" />
         <button id="btn-admin-login" onclick="loginAdmin()" class="w-full py-3 bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-2">
@@ -1876,12 +1909,10 @@ function renderAdmin(container) {
   const announcements = Array.isArray(state.announcements) ? state.announcements : [];
   const activeSec = state.adminSection || 'LEAVES';
 
-  // Bina Kandungan Section Mengikut Pilihan Menu Admin
   let sectionHtml = "";
 
   if (activeSec === 'LEAVES') {
     sectionHtml = `
-      <!-- SECTION 1: PERMOHONAN BALIK KAMPUNG -->
       <div class="ios-card p-4 space-y-3 border border-blue-100">
         <div class="flex items-center justify-between gap-2">
           <div>
@@ -1966,7 +1997,6 @@ function renderAdmin(container) {
     `;
   } else if (activeSec === 'ANNOUNCEMENTS') {
     sectionHtml = `
-      <!-- SECTION 2: SIAR PENGUMUMAN BAHARU -->
       <div class="ios-card p-4 space-y-3 border border-blue-100">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -2034,9 +2064,12 @@ function renderAdmin(container) {
         `}
       </div>
     `;
+  } else if (activeSec === 'DISIPLIN') {
+    sectionHtml = typeof renderAdminDisiplinSectionHtml === 'function'
+      ? renderAdminDisiplinSectionHtml()
+      : `<p class="text-xs text-slate-400 text-center py-4">Modul disiplin sedang dimuatkan...</p>`;
   } else if (activeSec === 'SETTINGS') {
     sectionHtml = `
-      <!-- SECTION 3: SETTING (SUIS BUTTON, SYARAT HARI & TAJUK/LOGO) -->
       <div class="ios-card p-4 space-y-3 border border-blue-100">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -2138,7 +2171,6 @@ function renderAdmin(container) {
   }
 
   container.innerHTML = `
-    <!-- Header Panel Admin -->
     <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-center justify-between">
         <div>
@@ -2151,43 +2183,50 @@ function renderAdmin(container) {
         </div>
       </div>
 
-      <!-- 3 BUTTON PILIHAN SECTION ADMIN: PERMOHONAN BALIK KAMPUNG | SIAR PENGUMUMAN | SETTING -->
-      <div class="grid grid-cols-3 gap-2 pt-1">
-        <button onclick="setAdminSection('LEAVES')" class="p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition relative ${
+      <div class="grid grid-cols-4 gap-1.5 pt-1">
+        <button onclick="setAdminSection('LEAVES')" class="p-2 rounded-2xl border flex flex-col items-center justify-center gap-1 transition relative ${
           activeSec === 'LEAVES'
             ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
             : 'bg-blue-50/60 text-blue-950 border-blue-100 hover:bg-blue-100/70'
         }">
           ${pendingLeaves.length > 0 ? `
-            <span class="absolute -top-1.5 -right-1.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
+            <span class="absolute -top-1.5 -right-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
               activeSec === 'LEAVES' ? 'bg-amber-300 text-blue-950' : 'bg-rose-600 text-white'
             }">${pendingLeaves.length}</span>
           ` : ''}
           <i data-lucide="file-check-2" class="w-4 h-4"></i>
-          <span class="text-[10px] font-extrabold leading-tight text-center">Permohonan Balik Kampung</span>
+          <span class="text-[9px] font-extrabold leading-tight text-center">Permohonan</span>
         </button>
 
-        <button onclick="setAdminSection('ANNOUNCEMENTS')" class="p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition relative ${
+        <button onclick="setAdminSection('ANNOUNCEMENTS')" class="p-2 rounded-2xl border flex flex-col items-center justify-center gap-1 transition relative ${
           activeSec === 'ANNOUNCEMENTS'
             ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
             : 'bg-blue-50/60 text-blue-950 border-blue-100 hover:bg-blue-100/70'
         }">
           <i data-lucide="megaphone" class="w-4 h-4"></i>
-          <span class="text-[10px] font-extrabold leading-tight text-center">Siar Pengumuman Baharu</span>
+          <span class="text-[9px] font-extrabold leading-tight text-center">Pengumuman</span>
         </button>
 
-        <button onclick="setAdminSection('SETTINGS')" class="p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition relative ${
+        <button onclick="setAdminSection('DISIPLIN')" class="p-2 rounded-2xl border flex flex-col items-center justify-center gap-1 transition relative ${
+          activeSec === 'DISIPLIN'
+            ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+            : 'bg-rose-50/60 text-rose-950 border-rose-100 hover:bg-rose-100/70'
+        }">
+          <i data-lucide="shield-alert" class="w-4 h-4"></i>
+          <span class="text-[9px] font-extrabold leading-tight text-center">Disiplin</span>
+        </button>
+
+        <button onclick="setAdminSection('SETTINGS')" class="p-2 rounded-2xl border flex flex-col items-center justify-center gap-1 transition relative ${
           activeSec === 'SETTINGS'
             ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
             : 'bg-blue-50/60 text-blue-950 border-blue-100 hover:bg-blue-100/70'
         }">
           <i data-lucide="settings" class="w-4 h-4"></i>
-          <span class="text-[10px] font-extrabold leading-tight text-center">Setting Sistem</span>
+          <span class="text-[9px] font-extrabold leading-tight text-center">Setting</span>
         </button>
       </div>
     </div>
 
-    <!-- KANDUNGAN SECTION YANG DIPILIH -->
     ${sectionHtml}
   `;
 }
@@ -2459,6 +2498,7 @@ async function loginAdmin() {
     localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     state.pendingLogoBase64 = null;
     sessionStorage.setItem('easrama_admin_pass', pass);
+    if (typeof loadAdminDisiplin === 'function') loadAdminDisiplin();
     showToast("Log masuk Admin berjaya.");
     renderCurrentTab();
   } else {
@@ -2488,6 +2528,7 @@ async function loadAdminLeaves() {
       localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
     }
     localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+    if (typeof loadAdminDisiplin === 'function') loadAdminDisiplin();
     renderCurrentTab();
     showToast("Senarai dikemas kini.");
   }
@@ -2499,6 +2540,8 @@ function logoutAdmin() {
   state.pendingLogoBase64 = null;
   sessionStorage.removeItem('easrama_admin_pass');
   sessionStorage.removeItem('easrama_admin_leaves');
+  sessionStorage.removeItem('easrama_disiplin_records');
+  sessionStorage.removeItem('easrama_disiplin_students');
   switchTab('home');
 }
 
