@@ -101,6 +101,7 @@ let state = {
   analitikEndDate: '',
   adminPass: sessionStorage.getItem('easrama_admin_pass') || null,
   adminLeaves: JSON.parse(sessionStorage.getItem('easrama_admin_leaves')) || [],
+  adminSection: 'LEAVES', // 'LEAVES' | 'ANNOUNCEMENTS' | 'SETTINGS'
   adminLeaveFilter: 'PENDING',
   html5QrScanner: null,
   isLoading: false
@@ -1013,7 +1014,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA (PAUTAN PANTAS < 1 SAAT + SEMAKAN KELAYAKAN LATAR BELAKANG)
+// 6. PORTAL PENJAGA
 // ==========================================
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
@@ -1239,7 +1240,6 @@ async function linkChildWithEmailValue(email) {
     return;
   }
 
-  // Jika anak yang sama sudah dipautkan di peranti ini, buka serta-merta tanpa menunggu!
   if (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.email === email) {
     state.guardianCheckingEligibility = true;
     renderCurrentTab();
@@ -1258,7 +1258,6 @@ async function linkChildWithEmailValue(email) {
     loader.classList.remove('hidden');
   }
 
-  // Fasa 1: Pautan pantas (< 1 saat) tanpa menunggu imbasan kehadiran penuh
   const res = await callApi({ action: 'guardianQuickLink', email });
   if (res.status === 'success') {
     if (res.eligibility && res.eligibility.requiredDays) {
@@ -1283,7 +1282,6 @@ async function linkChildWithEmailValue(email) {
     showToast(`Berjaya dipautkan dengan ${res.profile.nama}`);
     renderCurrentTab();
 
-    // Fasa 2: Semak kelayakan hari berturut-turut di latar belakang jika belum ada dalam cache
     if (!hasAttendance) {
       syncGuardianDataSilent();
     }
@@ -1826,8 +1824,13 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN
+// 8. PANEL ADMIN / WARDEN (PEMBAHAGIAN 3 SECTION: PERMOHONAN, PENGUMUMAN, SETTING)
 // ==========================================
+function setAdminSection(sectionName) {
+  state.adminSection = sectionName;
+  renderCurrentTab();
+}
+
 function setAdminLeaveFilter(filterMode) {
   state.adminLeaveFilter = filterMode;
   renderCurrentTab();
@@ -1871,268 +1874,321 @@ function renderAdmin(container) {
   else if (currentFilter === 'APPROVED') displayedLeaves = approvedLeaves;
 
   const announcements = Array.isArray(state.announcements) ? state.announcements : [];
+  const activeSec = state.adminSection || 'LEAVES';
 
-  container.innerHTML = `
-    <div class="ios-card p-4 flex items-center justify-between border border-blue-100">
-      <div>
-        <h2 class="text-base font-extrabold text-blue-950">Panel Kawalan Warden</h2>
-        <p class="text-xs text-slate-500">Pengumuman, Kelulusan Pukal & Tetapan</p>
-      </div>
-      <div class="flex gap-2">
-        <button onclick="loadAdminLeaves()" class="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-xl">Refresh</button>
-        <button onclick="logoutAdmin()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl">Kunci</button>
-      </div>
-    </div>
+  // Bina Kandungan Section Mengikut Pilihan Menu Admin
+  let sectionHtml = "";
 
-    <!-- BORANG PENGUMUMAN ADMIN -->
-    <div class="ios-card p-4 space-y-3 border border-blue-100">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
-            <i data-lucide="megaphone" class="w-4 h-4"></i>
-          </div>
+  if (activeSec === 'LEAVES') {
+    sectionHtml = `
+      <!-- SECTION 1: PERMOHONAN BALIK KAMPUNG -->
+      <div class="ios-card p-4 space-y-3 border border-blue-100">
+        <div class="flex items-center justify-between gap-2">
           <div>
-            <h3 class="text-base font-extrabold text-blue-950">Siar Pengumuman Baharu</h3>
-            <p class="text-[10px] text-slate-400">Dipaparkan terus pada Dashboard Pengumuman semua pengguna</p>
+            <h3 class="text-base font-extrabold text-blue-950">Permohonan Balik Kampung (${allLeaves.length})</h3>
+            <p class="text-[10px] text-slate-400">Belum Lulus: ${pendingLeaves.length} • Telah Lulus: ${approvedLeaves.length}</p>
           </div>
-        </div>
-        <span class="text-[10px] font-extrabold bg-blue-50 text-blue-700 px-2.5 py-0.5 rounded-full">
-          ${announcements.length} Aktif
-        </span>
-      </div>
-
-      <div class="space-y-2.5">
-        <div class="grid grid-cols-3 gap-2">
-          <div>
-            <label class="text-[10px] font-bold text-slate-600 block mb-1">Kategori</label>
-            <select id="admin-ann-category" class="w-full bg-white px-2.5 py-2 rounded-xl border border-blue-200 text-xs font-bold text-blue-950 focus:outline-none focus:border-blue-600">
-              <option value="PENTING">PENTING</option>
-              <option value="BALIK KAMPUNG">BALIK KAMPUNG</option>
-              <option value="AKTIVITI">AKTIVITI</option>
-              <option value="UMUM">UMUM</option>
-            </select>
-          </div>
-          <div class="col-span-2">
-            <label class="text-[10px] font-bold text-slate-600 block mb-1">Tajuk Pengumuman</label>
-            <input id="admin-ann-title" type="text" placeholder="Cth: Makluman Balik Kampung Hujung Minggu" class="w-full bg-white px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600" />
-          </div>
-        </div>
-
-        <div>
-          <label class="text-[10px] font-bold text-slate-600 block mb-1">Kandungan Pengumuman</label>
-          <textarea id="admin-ann-content" rows="3" placeholder="Tulis maklumat lengkap pengumuman untuk pelajar dan penjaga..." class="w-full bg-white px-3 py-2 rounded-xl border border-blue-200 text-xs text-slate-800 focus:outline-none focus:border-blue-600"></textarea>
-        </div>
-
-        <button id="btn-publish-ann" onclick="publishAdminAnnouncement()" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
-          <i data-lucide="send" class="w-3.5 h-3.5"></i> Terbitkan Pengumuman
-        </button>
-      </div>
-
-      ${announcements.length > 0 ? `
-        <div class="pt-2 border-t border-blue-100 space-y-2">
-          <p class="text-[11px] font-extrabold text-slate-600">Senarai Pengumuman Semasa:</p>
-          ${announcements.map(a => `
-            <div class="p-3 rounded-2xl bg-blue-50/50 border border-blue-100 flex items-start justify-between gap-2">
-              <div class="min-w-0 space-y-1">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full ${getAnnouncementBadgeStyle(a.kategori)}">${a.kategori}</span>
-                  <span class="text-[10px] text-slate-400">${a.tarikh}</span>
-                </div>
-                <p class="text-xs font-extrabold text-blue-950">${a.tajuk}</p>
-                <p class="text-[11px] text-slate-600 line-clamp-2">${a.kandungan}</p>
-              </div>
-              <button onclick="deleteAdminAnnouncement(${a.rowNumber})" class="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl shrink-0 active:scale-95 transition" title="Padam Pengumuman">
-                <i data-lucide="trash-2" class="w-4 h-4"></i>
-              </button>
-            </div>
-          `).join('')}
-        </div>
-      ` : ''}
-    </div>
-
-    <!-- SENARAI PERMOHONAN BALIK KAMPUNG + PENGESAHAN PUKAL -->
-    <div class="ios-card p-4 space-y-3 border border-blue-100">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <h3 class="text-base font-extrabold text-blue-950">Permohonan Balik Kampung (${allLeaves.length})</h3>
-          <p class="text-[10px] text-slate-400">Belum Lulus: ${pendingLeaves.length} • Telah Lulus: ${approvedLeaves.length}</p>
-        </div>
-        <button onclick="loadAdminLeaves()" class="text-[11px] font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg flex items-center gap-1">
-          <i data-lucide="refresh-cw" class="w-3 h-3"></i> Muat Semula
-        </button>
-      </div>
-
-      ${pendingLeaves.length > 0 ? `
-        <div class="p-3 rounded-2xl bg-gradient-to-r from-blue-600 to-blue-800 text-white flex items-center justify-between gap-2 shadow-xs">
-          <div>
-            <p class="text-xs font-extrabold">${pendingLeaves.length} Permohonan Belum Diluluskan</p>
-            <p class="text-[10px] text-blue-100">Sahkan semua permohonan menunggu secara serentak</p>
-          </div>
-          <button id="btn-bulk-approve" onclick="confirmBulkApproveLeaves(${pendingLeaves.length})" class="bg-white text-blue-800 hover:bg-blue-50 text-xs font-extrabold px-3.5 py-2 rounded-xl shadow active:scale-95 transition shrink-0 flex items-center gap-1.5">
-            <i data-lucide="check-check" class="w-4 h-4"></i> Luluskan Semua (${pendingLeaves.length})
+          <button onclick="loadAdminLeaves()" class="text-[11px] font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg flex items-center gap-1">
+            <i data-lucide="refresh-cw" class="w-3 h-3"></i> Muat Semula
           </button>
         </div>
-      ` : ''}
 
-      <div class="grid grid-cols-3 gap-1.5 bg-blue-50/80 p-1.5 rounded-2xl border border-blue-100">
-        <button onclick="setAdminLeaveFilter('PENDING')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold transition ${
-          currentFilter === 'PENDING' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-blue-700'
-        }">
-          Belum Lulus (${pendingLeaves.length})
-        </button>
-        <button onclick="setAdminLeaveFilter('APPROVED')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold transition ${
-          currentFilter === 'APPROVED' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-blue-700'
-        }">
-          Telah Lulus (${approvedLeaves.length})
-        </button>
-        <button onclick="setAdminLeaveFilter('ALL')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold transition ${
-          currentFilter === 'ALL' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-blue-700'
-        }">
-          Semua (${allLeaves.length})
-        </button>
+        ${pendingLeaves.length > 0 ? `
+          <div class="p-3 rounded-2xl bg-gradient-to-r from-blue-600 to-blue-800 text-white flex items-center justify-between gap-2 shadow-xs">
+            <div>
+              <p class="text-xs font-extrabold">${pendingLeaves.length} Permohonan Belum Diluluskan</p>
+              <p class="text-[10px] text-blue-100">Sahkan semua permohonan menunggu secara serentak</p>
+            </div>
+            <button id="btn-bulk-approve" onclick="confirmBulkApproveLeaves(${pendingLeaves.length})" class="bg-white text-blue-800 hover:bg-blue-50 text-xs font-extrabold px-3.5 py-2 rounded-xl shadow active:scale-95 transition shrink-0 flex items-center gap-1.5">
+              <i data-lucide="check-check" class="w-4 h-4"></i> Luluskan Semua (${pendingLeaves.length})
+            </button>
+          </div>
+        ` : ''}
+
+        <div class="grid grid-cols-3 gap-1.5 bg-blue-50/80 p-1.5 rounded-2xl border border-blue-100">
+          <button onclick="setAdminLeaveFilter('PENDING')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold transition ${
+            currentFilter === 'PENDING' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-blue-700'
+          }">
+            Belum Lulus (${pendingLeaves.length})
+          </button>
+          <button onclick="setAdminLeaveFilter('APPROVED')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold transition ${
+            currentFilter === 'APPROVED' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-blue-700'
+          }">
+            Telah Lulus (${approvedLeaves.length})
+          </button>
+          <button onclick="setAdminLeaveFilter('ALL')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold transition ${
+            currentFilter === 'ALL' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-blue-700'
+          }">
+            Semua (${allLeaves.length})
+          </button>
+        </div>
+
+        ${displayedLeaves.length === 0 ? `
+          <p class="text-xs text-slate-400 text-center py-5">
+            ${currentFilter === 'PENDING'
+              ? 'Tiada permohonan yang sedang menunggu kelulusan.'
+              : currentFilter === 'APPROVED'
+              ? 'Belum ada permohonan yang diluluskan.'
+              : 'Tiada permohonan balik kampung dalam rekod.'}
+          </p>
+        ` : displayedLeaves.map(l => {
+          const stUpper = String(l.status || "").toUpperCase();
+          return `
+          <div class="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-extrabold text-blue-700">BIL #${l.bil} • ${l.kelas} • ${l.dorm}</span>
+              <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
+                stUpper === 'DILULUSKAN' ? 'bg-blue-600 text-white' :
+                stUpper === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
+              }">${l.status}</span>
+            </div>
+            <div>
+              <p class="text-xs font-extrabold text-blue-950">${l.nama}</p>
+              <p class="text-[11px] text-slate-500">${l.email}</p>
+            </div>
+            <div class="text-[11px] text-slate-700 bg-white p-2.5 rounded-xl border border-blue-100 space-y-0.5">
+              <p><strong>Tarikh Mohon:</strong> ${formatMalayDateLabel(l.tarikhMohon)}</p>
+              <p><strong>Tarikh Keluar Asrama:</strong> ${formatMalayDateLabel(l.tarikhKeluar)}</p>
+              <p><strong>Tarikh Pulang Asrama:</strong> ${formatMalayDateLabel(l.tarikhPulang)}</p>
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button onclick="updateLeaveStatus(${l.rowNumber}, 'DILULUSKAN')" class="py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl active:scale-95 transition">
+                Luluskan
+              </button>
+              <button onclick="updateLeaveStatus(${l.rowNumber}, 'DITOLAK')" class="py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl active:scale-95 transition">
+                Tolak
+              </button>
+            </div>
+          </div>
+        `;
+        }).join('')}
+      </div>
+    `;
+  } else if (activeSec === 'ANNOUNCEMENTS') {
+    sectionHtml = `
+      <!-- SECTION 2: SIAR PENGUMUMAN BAHARU -->
+      <div class="ios-card p-4 space-y-3 border border-blue-100">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+              <i data-lucide="megaphone" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <h3 class="text-base font-extrabold text-blue-950">Siar Pengumuman Baharu</h3>
+              <p class="text-[10px] text-slate-400">Dipaparkan terus pada Dashboard Pengumuman semua pengguna</p>
+            </div>
+          </div>
+          <span class="text-[10px] font-extrabold bg-blue-50 text-blue-700 px-2.5 py-0.5 rounded-full">
+            ${announcements.length} Aktif
+          </span>
+        </div>
+
+        <div class="space-y-2.5">
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="text-[10px] font-bold text-slate-600 block mb-1">Kategori</label>
+              <select id="admin-ann-category" class="w-full bg-white px-2.5 py-2 rounded-xl border border-blue-200 text-xs font-bold text-blue-950 focus:outline-none focus:border-blue-600">
+                <option value="PENTING">PENTING</option>
+                <option value="BALIK KAMPUNG">BALIK KAMPUNG</option>
+                <option value="AKTIVITI">AKTIVITI</option>
+                <option value="UMUM">UMUM</option>
+              </select>
+            </div>
+            <div class="col-span-2">
+              <label class="text-[10px] font-bold text-slate-600 block mb-1">Tajuk Pengumuman</label>
+              <input id="admin-ann-title" type="text" placeholder="Cth: Makluman Balik Kampung Hujung Minggu" class="w-full bg-white px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600" />
+            </div>
+          </div>
+
+          <div>
+            <label class="text-[10px] font-bold text-slate-600 block mb-1">Kandungan Pengumuman</label>
+            <textarea id="admin-ann-content" rows="3" placeholder="Tulis maklumat lengkap pengumuman untuk pelajar dan penjaga..." class="w-full bg-white px-3 py-2 rounded-xl border border-blue-200 text-xs text-slate-800 focus:outline-none focus:border-blue-600"></textarea>
+          </div>
+
+          <button id="btn-publish-ann" onclick="publishAdminAnnouncement()" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i> Terbitkan Pengumuman
+          </button>
+        </div>
+
+        ${announcements.length > 0 ? `
+          <div class="pt-3 border-t border-blue-100 space-y-2">
+            <p class="text-[11px] font-extrabold text-slate-600">Senarai Pengumuman Semasa (${announcements.length}):</p>
+            ${announcements.map(a => `
+              <div class="p-3 rounded-2xl bg-blue-50/50 border border-blue-100 flex items-start justify-between gap-2">
+                <div class="min-w-0 space-y-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full ${getAnnouncementBadgeStyle(a.kategori)}">${a.kategori}</span>
+                    <span class="text-[10px] text-slate-400">${a.tarikh}</span>
+                  </div>
+                  <p class="text-xs font-extrabold text-blue-950">${a.tajuk}</p>
+                  <p class="text-[11px] text-slate-600 whitespace-pre-line">${a.kandungan}</p>
+                </div>
+                <button onclick="deleteAdminAnnouncement(${a.rowNumber})" class="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl shrink-0 active:scale-95 transition" title="Padam Pengumuman">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            `).join('')}
+          </div>
+        ` : `
+          <p class="text-xs text-slate-400 text-center py-3">Belum ada pengumuman diterbitkan.</p>
+        `}
+      </div>
+    `;
+  } else if (activeSec === 'SETTINGS') {
+    sectionHtml = `
+      <!-- SECTION 3: SETTING (SUIS BUTTON, SYARAT HARI & TAJUK/LOGO) -->
+      <div class="ios-card p-4 space-y-3 border border-blue-100">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-xl ${isLeaveEnabled ? 'bg-blue-100 text-blue-600' : 'bg-rose-100 text-rose-600'} flex items-center justify-center shrink-0">
+              <i data-lucide="power" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <h3 class="text-base font-extrabold text-blue-950">Butang Permohonan Balik Kampung</h3>
+              <p class="text-[10px] text-slate-400">Aktifkan (ON) atau matikan (OFF) borang permohonan untuk semua penjaga</p>
+            </div>
+          </div>
+          <span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${
+            isLeaveEnabled ? 'bg-blue-600 text-white' : 'bg-rose-100 text-rose-700'
+          }">
+            ${isLeaveEnabled ? 'AKTIF (ON)' : 'TUTUP (OFF)'}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="btn-leave-on" onclick="toggleAdminLeaveButton(true)" class="py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+            isLeaveEnabled
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100'
+          }">
+            <i data-lucide="check-circle" class="w-4 h-4"></i> AKTIFKAN (ON)
+          </button>
+          <button id="btn-leave-off" onclick="toggleAdminLeaveButton(false)" class="py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+            !isLeaveEnabled
+              ? 'bg-rose-600 text-white shadow-sm'
+              : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+          }">
+            <i data-lucide="x-circle" class="w-4 h-4"></i> MATIKAN (OFF)
+          </button>
+        </div>
       </div>
 
-      ${displayedLeaves.length === 0 ? `
-        <p class="text-xs text-slate-400 text-center py-5">
-          ${currentFilter === 'PENDING'
-            ? 'Tiada permohonan yang sedang menunggu kelulusan.'
-            : currentFilter === 'APPROVED'
-            ? 'Belum ada permohonan yang diluluskan.'
-            : 'Tiada permohonan balik kampung dalam rekod.'}
-        </p>
-      ` : displayedLeaves.map(l => {
-        const stUpper = String(l.status || "").toUpperCase();
-        return `
-        <div class="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] font-extrabold text-blue-700">BIL #${l.bil} • ${l.kelas} • ${l.dorm}</span>
-            <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
-              stUpper === 'DILULUSKAN' ? 'bg-blue-600 text-white' :
-              stUpper === 'DITOLAK' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
-            }">${l.status}</span>
-          </div>
-          <div>
-            <p class="text-xs font-extrabold text-blue-950">${l.nama}</p>
-            <p class="text-[11px] text-slate-500">${l.email}</p>
-          </div>
-          <div class="text-[11px] text-slate-700 bg-white p-2.5 rounded-xl border border-blue-100 space-y-0.5">
-            <p><strong>Tarikh Mohon:</strong> ${formatMalayDateLabel(l.tarikhMohon)}</p>
-            <p><strong>Tarikh Keluar Asrama:</strong> ${formatMalayDateLabel(l.tarikhKeluar)}</p>
-            <p><strong>Tarikh Pulang Asrama:</strong> ${formatMalayDateLabel(l.tarikhPulang)}</p>
-          </div>
-          <div class="grid grid-cols-2 gap-2 pt-1">
-            <button onclick="updateLeaveStatus(${l.rowNumber}, 'DILULUSKAN')" class="py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl active:scale-95 transition">
-              Luluskan
-            </button>
-            <button onclick="updateLeaveStatus(${l.rowNumber}, 'DITOLAK')" class="py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl active:scale-95 transition">
-              Tolak
-            </button>
-          </div>
-        </div>
-      `;
-      }).join('')}
-    </div>
-
-    <!-- Suis Aktif / OFF Butang Permohonan Balik Kampung -->
-    <div class="ios-card p-4 space-y-3 border border-blue-100">
-      <div class="flex items-center justify-between gap-2">
+      <div class="ios-card p-4 space-y-3 border border-blue-100">
         <div class="flex items-center gap-2">
-          <div class="w-8 h-8 rounded-xl ${isLeaveEnabled ? 'bg-blue-100 text-blue-600' : 'bg-rose-100 text-rose-600'} flex items-center justify-center shrink-0">
-            <i data-lucide="power" class="w-4 h-4"></i>
+          <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+            <i data-lucide="calendar-check-2" class="w-4 h-4"></i>
           </div>
           <div>
-            <h3 class="text-base font-extrabold text-blue-950">Butang Permohonan Balik Kampung</h3>
-            <p class="text-[10px] text-slate-400">Aktifkan (ON) atau matikan (OFF) borang permohonan untuk semua penjaga</p>
-          </div>
-        </div>
-        <span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${
-          isLeaveEnabled ? 'bg-blue-600 text-white' : 'bg-rose-100 text-rose-700'
-        }">
-          ${isLeaveEnabled ? 'AKTIF (ON)' : 'TUTUP (OFF)'}
-        </span>
-      </div>
-
-      <div class="grid grid-cols-2 gap-2 pt-1">
-        <button id="btn-leave-on" onclick="toggleAdminLeaveButton(true)" class="py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
-          isLeaveEnabled
-            ? 'bg-blue-600 text-white shadow-sm'
-            : 'bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100'
-        }">
-          <i data-lucide="check-circle" class="w-4 h-4"></i> AKTIFKAN (ON)
-        </button>
-        <button id="btn-leave-off" onclick="toggleAdminLeaveButton(false)" class="py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
-          !isLeaveEnabled
-            ? 'bg-rose-600 text-white shadow-sm'
-            : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
-        }">
-          <i data-lucide="x-circle" class="w-4 h-4"></i> MATIKAN (OFF)
-        </button>
-      </div>
-    </div>
-
-    <!-- Tetapan Syarat Bilangan Hari Berturut-Turut 'ADA' -->
-    <div class="ios-card p-4 space-y-3 border border-blue-100">
-      <div class="flex items-center gap-2">
-        <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
-          <i data-lucide="calendar-check-2" class="w-4 h-4"></i>
-        </div>
-        <div>
-          <h3 class="text-base font-extrabold text-blue-950">Syarat Kelayakan Balik Kampung</h3>
-          <p class="text-[10px] text-slate-400">Bilangan hari berturut-turut pelajar mesti berstatus 'ADA' (Hadir Pagi & Malam) dari tarikh mohon</p>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-2 bg-blue-50/60 p-3 rounded-2xl border border-blue-100">
-        <div class="flex-1">
-          <label class="text-[11px] font-bold text-blue-950 block mb-1">Bilangan Hari Berturut-Turut 'ADA'</label>
-          <input id="admin-required-days-input" type="number" min="1" max="60" value="${currentReqDays}" class="w-full bg-white px-3 py-2 rounded-xl border border-blue-200 text-xs font-extrabold text-blue-950 focus:outline-none focus:border-blue-600" />
-        </div>
-        <button id="btn-save-leave-rule" onclick="saveAdminLeaveRule()" class="mt-4 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow active:scale-95 transition shrink-0">
-          Simpan Syarat
-        </button>
-      </div>
-    </div>
-
-    <!-- Tetapan Tajuk & Logo Sistem -->
-    <div class="ios-card p-4 space-y-3 border border-blue-100">
-      <div class="flex items-center gap-2">
-        <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
-          <i data-lucide="image" class="w-4 h-4"></i>
-        </div>
-        <div>
-          <h3 class="text-base font-extrabold text-blue-950">Tetapan Tajuk & Logo Sistem</h3>
-          <p class="text-[10px] text-slate-400">Perubahan akan dipaparkan pada bahagian atas aplikasi semua pengguna</p>
-        </div>
-      </div>
-
-      <div class="space-y-2.5">
-        <div>
-          <label class="text-xs font-bold text-slate-700 block mb-1">Tajuk Utama Sistem</label>
-          <textarea id="admin-system-title-input" rows="2" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600">${state.branding.title || DEFAULT_SYSTEM_TITLE}</textarea>
-        </div>
-
-        <div>
-          <label class="text-xs font-bold text-slate-700 block mb-1">Logo Kolej / Asrama (PNG / JPG)</label>
-          <div class="flex items-center gap-3 bg-blue-50/50 p-2.5 rounded-2xl border border-blue-100">
-            <div id="admin-logo-preview" class="w-12 h-12 rounded-xl bg-white border border-blue-200 flex items-center justify-center overflow-hidden shrink-0 p-1">
-              ${previewLogo
-                ? `<img src="${previewLogo}" alt="Pratonton Logo" class="w-full h-full object-contain" />`
-                : `<i data-lucide="school" class="w-5 h-5 text-blue-400"></i>`}
-            </div>
-            <div class="flex-1 space-y-1.5">
-              <input id="admin-logo-file" type="file" accept="image/*" onchange="handleLogoFileSelect(this)" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700" />
-              ${previewLogo ? `
-                <button type="button" onclick="clearAdminLogo()" class="text-[10px] font-bold text-rose-600 hover:underline">Buang Logo (Guna Ikon Lalai)</button>
-              ` : ''}
-            </div>
+            <h3 class="text-base font-extrabold text-blue-950">Syarat Kelayakan Balik Kampung</h3>
+            <p class="text-[10px] text-slate-400">Bilangan hari berturut-turut pelajar mesti berstatus 'ADA' (Hadir Pagi & Malam) dari tarikh mohon</p>
           </div>
         </div>
 
-        <button id="btn-save-branding" onclick="saveAdminBranding()" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow active:scale-98 transition">
-          Simpan Tajuk & Logo Sistem
+        <div class="flex items-center gap-2 bg-blue-50/60 p-3 rounded-2xl border border-blue-100">
+          <div class="flex-1">
+            <label class="text-[11px] font-bold text-blue-950 block mb-1">Bilangan Hari Berturut-Turut 'ADA'</label>
+            <input id="admin-required-days-input" type="number" min="1" max="60" value="${currentReqDays}" class="w-full bg-white px-3 py-2 rounded-xl border border-blue-200 text-xs font-extrabold text-blue-950 focus:outline-none focus:border-blue-600" />
+          </div>
+          <button id="btn-save-leave-rule" onclick="saveAdminLeaveRule()" class="mt-4 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow active:scale-95 transition shrink-0">
+            Simpan Syarat
+          </button>
+        </div>
+      </div>
+
+      <div class="ios-card p-4 space-y-3 border border-blue-100">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
+            <i data-lucide="image" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-extrabold text-blue-950">Tetapan Tajuk & Logo Sistem</h3>
+            <p class="text-[10px] text-slate-400">Perubahan akan dipaparkan pada bahagian atas aplikasi semua pengguna</p>
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          <div>
+            <label class="text-xs font-bold text-slate-700 block mb-1">Tajuk Utama Sistem</label>
+            <textarea id="admin-system-title-input" rows="2" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600">${state.branding.title || DEFAULT_SYSTEM_TITLE}</textarea>
+          </div>
+
+          <div>
+            <label class="text-xs font-bold text-slate-700 block mb-1">Logo Kolej / Asrama (PNG / JPG)</label>
+            <div class="flex items-center gap-3 bg-blue-50/50 p-2.5 rounded-2xl border border-blue-100">
+              <div id="admin-logo-preview" class="w-12 h-12 rounded-xl bg-white border border-blue-200 flex items-center justify-center overflow-hidden shrink-0 p-1">
+                ${previewLogo
+                  ? `<img src="${previewLogo}" alt="Pratonton Logo" class="w-full h-full object-contain" />`
+                  : `<i data-lucide="school" class="w-5 h-5 text-blue-400"></i>`}
+              </div>
+              <div class="flex-1 space-y-1.5">
+                <input id="admin-logo-file" type="file" accept="image/*" onchange="handleLogoFileSelect(this)" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700" />
+                ${previewLogo ? `
+                  <button type="button" onclick="clearAdminLogo()" class="text-[10px] font-bold text-rose-600 hover:underline">Buang Logo (Guna Ikon Lalai)</button>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+
+          <button id="btn-save-branding" onclick="saveAdminBranding()" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow active:scale-98 transition">
+            Simpan Tajuk & Logo Sistem
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  container.innerHTML = `
+    <!-- Header Panel Admin -->
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-extrabold text-blue-950">Panel Kawalan Warden</h2>
+          <p class="text-xs text-slate-500">Pilih bahagian pengurusan di bawah</p>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="loadAdminLeaves()" class="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-xl">Refresh</button>
+          <button onclick="logoutAdmin()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl">Kunci</button>
+        </div>
+      </div>
+
+      <!-- 3 BUTTON PILIHAN SECTION ADMIN: PERMOHONAN BALIK KAMPUNG | SIAR PENGUMUMAN | SETTING -->
+      <div class="grid grid-cols-3 gap-2 pt-1">
+        <button onclick="setAdminSection('LEAVES')" class="p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition relative ${
+          activeSec === 'LEAVES'
+            ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+            : 'bg-blue-50/60 text-blue-950 border-blue-100 hover:bg-blue-100/70'
+        }">
+          ${pendingLeaves.length > 0 ? `
+            <span class="absolute -top-1.5 -right-1.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
+              activeSec === 'LEAVES' ? 'bg-amber-300 text-blue-950' : 'bg-rose-600 text-white'
+            }">${pendingLeaves.length}</span>
+          ` : ''}
+          <i data-lucide="file-check-2" class="w-4 h-4"></i>
+          <span class="text-[10px] font-extrabold leading-tight text-center">Permohonan Balik Kampung</span>
+        </button>
+
+        <button onclick="setAdminSection('ANNOUNCEMENTS')" class="p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition relative ${
+          activeSec === 'ANNOUNCEMENTS'
+            ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+            : 'bg-blue-50/60 text-blue-950 border-blue-100 hover:bg-blue-100/70'
+        }">
+          <i data-lucide="megaphone" class="w-4 h-4"></i>
+          <span class="text-[10px] font-extrabold leading-tight text-center">Siar Pengumuman Baharu</span>
+        </button>
+
+        <button onclick="setAdminSection('SETTINGS')" class="p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition relative ${
+          activeSec === 'SETTINGS'
+            ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+            : 'bg-blue-50/60 text-blue-950 border-blue-100 hover:bg-blue-100/70'
+        }">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span class="text-[10px] font-extrabold leading-tight text-center">Setting Sistem</span>
         </button>
       </div>
     </div>
+
+    <!-- KANDUNGAN SECTION YANG DIPILIH -->
+    ${sectionHtml}
   `;
 }
 
