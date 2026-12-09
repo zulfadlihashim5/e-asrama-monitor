@@ -96,6 +96,7 @@ let state = {
   pendingLogoBase64: null,
   studentData: JSON.parse(sessionStorage.getItem('easrama_student_data')) || null,
   guardianChildData: JSON.parse(localStorage.getItem('easrama_guardian_data')) || null,
+  guardianCheckingEligibility: false,
   analitikStartDate: '',
   analitikEndDate: '',
   adminPass: sessionStorage.getItem('easrama_admin_pass') || null,
@@ -107,7 +108,6 @@ let state = {
 
 const MALAY_MONTHS_SHORT = ["Jan", "Feb", "Mac", "Apr", "Mei", "Jun", "Jul", "Ogos", "Sep", "Okt", "Nov", "Dis"];
 
-// Komponen Spinner & Animasi Pemprosesan Ringkas
 function getSpinnerSvg(sizeClass) {
   const s = sizeClass || "w-4 h-4";
   return `<svg class="${s} animate-spin inline-block shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>`;
@@ -205,6 +205,7 @@ async function syncGuardianDataSilent() {
   if (!state.guardianChildData || !state.guardianChildData.profile || !state.guardianChildData.profile.email) return;
   try {
     const res = await callApi({ action: 'guardianAccess', email: state.guardianChildData.profile.email });
+    state.guardianCheckingEligibility = false;
     if (res && res.status === 'success') {
       if (res.eligibility && res.eligibility.requiredDays) {
         state.branding.requiredDays = res.eligibility.requiredDays;
@@ -228,7 +229,9 @@ async function syncGuardianDataSilent() {
       localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
       if (state.currentTab === 'penjaga' || state.currentTab === 'home') renderCurrentTab();
     }
-  } catch (e) {}
+  } catch (e) {
+    state.guardianCheckingEligibility = false;
+  }
 }
 
 async function syncAdminLeavesSilent() {
@@ -436,7 +439,7 @@ function resetAnalitikDateFilter() {
 }
 
 // ==========================================
-// 4. NAVIGASI & PAPARAN UTAMA (DASHBOARD PENGUMUMAN SELEPAS LOGIN)
+// 4. NAVIGASI & PAPARAN UTAMA
 // ==========================================
 function switchTab(tab) {
   state.currentTab = tab;
@@ -680,7 +683,7 @@ function copyText(txt) {
 }
 
 // ==========================================
-// 5. PORTAL PELAJAR (DENGAN ANIMASI SPINNER LOG MASUK)
+// 5. PORTAL PELAJAR
 // ==========================================
 function renderPelajar(container) {
   if (!state.studentData) {
@@ -712,7 +715,6 @@ function renderPelajar(container) {
             <span>Log Masuk / Set Kata Laluan</span>
           </button>
 
-          <!-- Kotak Animasi Pemprosesan Log Masuk -->
           <div id="student-login-loader" class="hidden"></div>
 
           <div class="pt-1 text-center">
@@ -765,7 +767,6 @@ function renderPelajar(container) {
       </button>
     </div>
 
-    <!-- Profil Pelajar dari sPENDAFTARAN -->
     <div class="ios-card p-4 space-y-2.5 border border-blue-100">
       <div class="flex items-center justify-between">
         <div>
@@ -790,7 +791,6 @@ function renderPelajar(container) {
       </div>
     </div>
 
-    <!-- Kod QR untuk Dikongsi Kepada Penjaga -->
     <div class="ios-card p-4 text-center space-y-3 border border-blue-100">
       <div>
         <h3 class="text-base font-extrabold text-blue-950">Kod QR Akaun Pelajar</h3>
@@ -802,7 +802,6 @@ function renderPelajar(container) {
       </button>
     </div>
 
-    <!-- Status Permohonan Balik Kampung -->
     <div class="ios-card p-4 space-y-3 border border-blue-100">
       <h3 class="text-base font-extrabold text-blue-950">Status Permohonan Balik Kampung</h3>
       ${(!leaves || leaves.length === 0) ? `
@@ -1014,7 +1013,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA (DENGAN ANIMASI SPINNER PAUTAN ANAK)
+// 6. PORTAL PENJAGA (PAUTAN PANTAS < 1 SAAT + SEMAKAN KELAYAKAN LATAR BELAKANG)
 // ==========================================
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
@@ -1070,6 +1069,11 @@ function renderPenjaga(container) {
         </p>
       </div>
     `;
+  } else if (state.guardianCheckingEligibility) {
+    actionBoxHtml = getLoadingCardHtml(
+      "Menyemak Kelayakan Balik Kampung...",
+      "Mengesahkan rekod kehadiran pagi & malam anak anda."
+    );
   } else if (!elig.eligible) {
     actionBoxHtml = `
       <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
@@ -1144,7 +1148,6 @@ function renderPenjaga(container) {
       ${actionBoxHtml}
     </div>
 
-    <!-- Rekod Permohonan Balik Kampung Anak -->
     <div class="ios-card p-4 space-y-2.5 border border-blue-100">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-extrabold text-blue-950">Rekod Permohonan Balik Kampung</h3>
@@ -1235,6 +1238,15 @@ async function linkChildWithEmailValue(email) {
     showToast("Sila masukkan ID DELIMa pelajar.");
     return;
   }
+
+  // Jika anak yang sama sudah dipautkan di peranti ini, buka serta-merta tanpa menunggu!
+  if (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.email === email) {
+    state.guardianCheckingEligibility = true;
+    renderCurrentTab();
+    syncGuardianDataSilent();
+    return;
+  }
+
   const btn = document.getElementById('btn-link-manual');
   const loader = document.getElementById('guardian-link-loader');
   if (btn) {
@@ -1242,11 +1254,12 @@ async function linkChildWithEmailValue(email) {
     btn.innerHTML = getSpinnerSvg("w-4 h-4 text-white");
   }
   if (loader) {
-    loader.innerHTML = getLoadingCardHtml("Memautkan Akaun Anak...", "Sedang menyemak profil dan kelayakan balik kampung.");
+    loader.innerHTML = getLoadingCardHtml("Memautkan Akaun Anak...", "Membuka profil dan rekod permohonan dengan pantas.");
     loader.classList.remove('hidden');
   }
 
-  const res = await callApi({ action: 'guardianAccess', email });
+  // Fasa 1: Pautan pantas (< 1 saat) tanpa menunggu imbasan kehadiran penuh
+  const res = await callApi({ action: 'guardianQuickLink', email });
   if (res.status === 'success') {
     if (res.eligibility && res.eligibility.requiredDays) {
       state.branding.requiredDays = res.eligibility.requiredDays;
@@ -1254,26 +1267,26 @@ async function linkChildWithEmailValue(email) {
     if (res.leaveEnabled !== undefined) {
       state.branding.leaveEnabled = Boolean(res.leaveEnabled);
     }
-    if (Array.isArray(res.announcements)) {
-      state.announcements = res.announcements;
-      localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
-    }
     localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+
+    const hasAttendance = Array.isArray(res.rawAttendance) && res.rawAttendance.length > 0;
+    state.guardianCheckingEligibility = !hasAttendance;
 
     state.guardianChildData = {
       profile: res.profile,
-      attendance: res.attendance,
+      attendance: res.attendance || [],
       rawAttendance: res.rawAttendance || [],
       eligibility: res.eligibility || null,
-      leaves: res.leaves
+      leaves: res.leaves || []
     };
-    if (state.studentData && state.studentData.profile && state.studentData.profile.email === res.profile.email) {
-      state.studentData = { ...state.guardianChildData };
-      sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
-    }
     localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
     showToast(`Berjaya dipautkan dengan ${res.profile.nama}`);
     renderCurrentTab();
+
+    // Fasa 2: Semak kelayakan hari berturut-turut di latar belakang jika belum ada dalam cache
+    if (!hasAttendance) {
+      syncGuardianDataSilent();
+    }
   } else {
     if (btn) {
       btn.disabled = false;
@@ -1286,12 +1299,15 @@ async function linkChildWithEmailValue(email) {
 
 async function refreshGuardianData() {
   if (!state.guardianChildData) return;
-  showToast("Mengemas kini rekod anak...");
-  await linkChildWithEmailValue(state.guardianChildData.profile.email);
+  state.guardianCheckingEligibility = true;
+  renderCurrentTab();
+  await syncGuardianDataSilent();
+  showToast("Rekod anak dikemas kini.");
 }
 
 function unlinkGuardianChild() {
   state.guardianChildData = null;
+  state.guardianCheckingEligibility = false;
   localStorage.removeItem('easrama_guardian_data');
   switchTab('home');
 }
@@ -1638,7 +1654,7 @@ async function executeDeleteLeave(rowNumber) {
 }
 
 // ==========================================
-// 7. TAB ANALITIK (PENAPIS TARIKH + DASHBOARD RINGKAS ANALISIS KEHADIRAN)
+// 7. TAB ANALITIK
 // ==========================================
 function renderAnalitik(container) {
   const activeRecord = state.studentData || state.guardianChildData;
@@ -1810,7 +1826,7 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN (DENGAN ANIMASI SPINNER LOG MASUK ADMIN)
+// 8. PANEL ADMIN / WARDEN
 // ==========================================
 function setAdminLeaveFilter(filterMode) {
   state.adminLeaveFilter = filterMode;
