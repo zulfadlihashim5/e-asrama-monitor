@@ -1,10 +1,14 @@
 // ============================================================
 // MODUL BERASINGAN: ANTARAMUKA SEKATAN DISIPLIN (sDISIPLIN)
-// Fail: disiplin.js
+// Filter berangkai: 1) DORM -> 2) KELAS -> 3) NAMA
 // ============================================================
 
 state.disiplinRecords = JSON.parse(sessionStorage.getItem('easrama_disiplin_records')) || [];
 state.disiplinStudents = JSON.parse(sessionStorage.getItem('easrama_disiplin_students')) || [];
+state.dispFilterDorm = "";
+state.dispFilterKelas = "";
+state.dispSelectedEmail = "";
+state.dispSelectedNama = "";
 
 function getStudentDisiplinInfo(dataObj) {
   if (dataObj && dataObj.disiplin) {
@@ -18,10 +22,97 @@ function getStudentDisiplinInfo(dataObj) {
   return { blocked: false, status: 'TIADA REKOD', catatan: '', tarikhKemaskini: '' };
 }
 
+function getFilteredDisiplinStudents() {
+  const list = Array.isArray(state.disiplinStudents) ? state.disiplinStudents : [];
+  const dSel = state.dispFilterDorm || "";
+  const kSel = state.dispFilterKelas || "";
+
+  return list.filter(s => {
+    if (dSel && (s.dorm || "-") !== dSel) return false;
+    if (kSel && (s.kelas || "-") !== kSel) return false;
+    return true;
+  });
+}
+
+function getUniqueDormOptions() {
+  const list = Array.isArray(state.disiplinStudents) ? state.disiplinStudents : [];
+  const kSel = state.dispFilterKelas || "";
+  const setD = new Set();
+  list.forEach(s => {
+    if (kSel && (s.kelas || "-") !== kSel) return;
+    if (s.dorm && s.dorm !== "-") setD.add(s.dorm);
+  });
+  return Array.from(setD).sort((a, b) => a.localeCompare(b));
+}
+
+function getUniqueKelasOptions() {
+  const list = Array.isArray(state.disiplinStudents) ? state.disiplinStudents : [];
+  const dSel = state.dispFilterDorm || "";
+  const setK = new Set();
+  list.forEach(s => {
+    if (dSel && (s.dorm || "-") !== dSel) return;
+    if (s.kelas && s.kelas !== "-") setK.add(s.kelas);
+  });
+  return Array.from(setK).sort((a, b) => a.localeCompare(b));
+}
+
+function onDisiplinFilterChange(changedField, val) {
+  const list = Array.isArray(state.disiplinStudents) ? state.disiplinStudents : [];
+
+  if (changedField === 'DORM') {
+    state.dispFilterDorm = val || "";
+    // Jika kelas yang dipilih tidak wujud lagi dalam dorm baharu, reset kelas
+    if (state.dispFilterDorm && state.dispFilterKelas) {
+      const existsInDorm = list.some(s => (s.dorm || "-") === state.dispFilterDorm && (s.kelas || "-") === state.dispFilterKelas);
+      if (!existsInDorm) state.dispFilterKelas = "";
+    }
+    state.dispSelectedEmail = "";
+    state.dispSelectedNama = "";
+  } else if (changedField === 'KELAS') {
+    state.dispFilterKelas = val || "";
+    // Jika dorm yang dipilih tidak wujud lagi dalam kelas baharu, reset dorm
+    if (state.dispFilterKelas && state.dispFilterDorm) {
+      const existsInKelas = list.some(s => (s.kelas || "-") === state.dispFilterKelas && (s.dorm || "-") === state.dispFilterDorm);
+      if (!existsInKelas) state.dispFilterDorm = "";
+    }
+    state.dispSelectedEmail = "";
+    state.dispSelectedNama = "";
+  } else if (changedField === 'NAMA') {
+    const chosenKey = val || "";
+    if (!chosenKey) {
+      state.dispSelectedEmail = "";
+      state.dispSelectedNama = "";
+    } else {
+      const matched = list.find(s => `${s.email}__${s.kelas}__${s.dorm}` === chosenKey);
+      if (matched) {
+        state.dispSelectedEmail = matched.email;
+        state.dispSelectedNama = matched.nama;
+        state.dispFilterDorm = matched.dorm || "";
+        state.dispFilterKelas = matched.kelas || "";
+      }
+    }
+  }
+
+  renderCurrentTab();
+
+  // Pastikan ID DELIMa di kotak input turut selari dengan NAMA yang dipilih
+  const emailInput = document.getElementById('disp-email-input');
+  if (emailInput) {
+    emailInput.value = state.dispSelectedEmail || "";
+  }
+}
+
 function renderAdminDisiplinSectionHtml() {
   const records = Array.isArray(state.disiplinRecords) ? state.disiplinRecords : [];
-  const students = Array.isArray(state.disiplinStudents) ? state.disiplinStudents : [];
   const blockedCount = records.filter(r => String(r.status || "").toUpperCase() === "DISEKAT").length;
+
+  const dormOptions = getUniqueDormOptions();
+  const kelasOptions = getUniqueKelasOptions();
+  const namaCandidates = getFilteredDisiplinStudents();
+
+  const currentNamaKey = state.dispSelectedEmail
+    ? `${state.dispSelectedEmail}__${state.dispFilterKelas || "-"}__${state.dispFilterDorm || "-"}`
+    : "";
 
   return `
     <div class="ios-card p-4 space-y-3 border border-blue-100">
@@ -46,22 +137,48 @@ function renderAdminDisiplinSectionHtml() {
       </div>
 
       <div class="space-y-2.5 bg-blue-50/50 p-3 rounded-2xl border border-blue-100">
+        <!-- 1. DORM | 2. KELAS | 3. NAMA (Saling Berubah Automatik) -->
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-[10px] font-bold text-slate-600 block mb-1">1) DORM (Lajur P)</label>
+            <select id="disp-filter-dorm" onchange="onDisiplinFilterChange('DORM', this.value)" class="w-full bg-white px-2.5 py-2 rounded-xl border border-blue-200 text-xs font-bold text-blue-950 focus:outline-none focus:border-blue-600">
+              <option value="">Semua Dorm</option>
+              ${dormOptions.map(d => `
+                <option value="${d.replace(/"/g, '&quot;')}" ${state.dispFilterDorm === d ? 'selected' : ''}>${d}</option>
+              `).join('')}
+            </select>
+          </div>
+
+          <div>
+            <label class="text-[10px] font-bold text-slate-600 block mb-1">2) KELAS (Lajur F)</label>
+            <select id="disp-filter-kelas" onchange="onDisiplinFilterChange('KELAS', this.value)" class="w-full bg-white px-2.5 py-2 rounded-xl border border-blue-200 text-xs font-bold text-blue-950 focus:outline-none focus:border-blue-600">
+              <option value="">Semua Kelas</option>
+              ${kelasOptions.map(k => `
+                <option value="${k.replace(/"/g, '&quot;')}" ${state.dispFilterKelas === k ? 'selected' : ''}>${k}</option>
+              `).join('')}
+            </select>
+          </div>
+        </div>
+
         <div>
-          <label class="text-[10px] font-bold text-slate-600 block mb-1">Pilih Pelajar Berdaftar (sPENDAFTARAN)</label>
-          <select id="disp-student-select" onchange="onDisiplinStudentSelectChange(this.value)" class="w-full bg-white px-2.5 py-2 rounded-xl border border-blue-200 text-xs font-bold text-blue-950 focus:outline-none focus:border-blue-600">
-            <option value="">-- Pilih Pelajar atau Taip ID DELIMa di bawah --</option>
-            ${students.map(s => `
-              <option value="${s.email}" data-nama="${s.nama.replace(/"/g, '&quot;')}" data-dorm="${s.dorm.replace(/"/g, '&quot;')}" data-kelas="${s.kelas.replace(/"/g, '&quot;')}">
-                ${s.nama} (${s.kelas} • ${s.dorm})
-              </option>
-            `).join('')}
+          <label class="text-[10px] font-bold text-slate-600 block mb-1">3) NAMA PELAJAR (Lajur J • ${namaCandidates.length} calon)</label>
+          <select id="disp-filter-nama" onchange="onDisiplinFilterChange('NAMA', this.value)" class="w-full bg-white px-2.5 py-2 rounded-xl border border-blue-200 text-xs font-bold text-blue-950 focus:outline-none focus:border-blue-600">
+            <option value="">-- Pilih Nama Pelajar --</option>
+            ${namaCandidates.map(s => {
+              const itemKey = `${s.email}__${s.kelas}__${s.dorm}`;
+              return `
+                <option value="${itemKey.replace(/"/g, '&quot;')}" ${currentNamaKey === itemKey ? 'selected' : ''}>
+                  ${s.nama} (${s.kelas} • ${s.dorm})
+                </option>
+              `;
+            }).join('')}
           </select>
         </div>
 
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="text-[10px] font-bold text-slate-600 block mb-1">ID DELIMa Pelajar</label>
-            <input id="disp-email-input" type="email" placeholder="m-xxxx@moe-dl.edu.my" class="w-full bg-white px-3 py-2 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
+            <input id="disp-email-input" type="email" value="${state.dispSelectedEmail || ''}" placeholder="m-xxxx@moe-dl.edu.my" class="w-full bg-white px-3 py-2 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
           </div>
           <div>
             <label class="text-[10px] font-bold text-slate-600 block mb-1">Status Sekatan</label>
@@ -71,10 +188,6 @@ function renderAdminDisiplinSectionHtml() {
             </select>
           </div>
         </div>
-
-        <input id="disp-nama-hidden" type="hidden" value="" />
-        <input id="disp-dorm-hidden" type="hidden" value="" />
-        <input id="disp-kelas-hidden" type="hidden" value="" />
 
         <div>
           <label class="text-[10px] font-bold text-slate-600 block mb-1">Catatan / Kesalahan Disiplin</label>
@@ -131,23 +244,6 @@ function renderAdminDisiplinSectionHtml() {
   `;
 }
 
-function onDisiplinStudentSelectChange(emailVal) {
-  const sel = document.getElementById('disp-student-select');
-  const emailInput = document.getElementById('disp-email-input');
-  const namaH = document.getElementById('disp-nama-hidden');
-  const dormH = document.getElementById('disp-dorm-hidden');
-  const kelasH = document.getElementById('disp-kelas-hidden');
-  if (!sel || !emailInput) return;
-
-  if (emailVal) {
-    emailInput.value = emailVal;
-    const opt = sel.options[sel.selectedIndex];
-    if (namaH) namaH.value = opt ? (opt.getAttribute('data-nama') || '') : '';
-    if (dormH) dormH.value = opt ? (opt.getAttribute('data-dorm') || '') : '';
-    if (kelasH) kelasH.value = opt ? (opt.getAttribute('data-kelas') || '') : '';
-  }
-}
-
 async function loadAdminDisiplin() {
   if (!state.adminPass) return;
   const res = await callApi({ action: 'adminGetDisiplin', adminPass: state.adminPass });
@@ -166,12 +262,17 @@ async function saveAdminDisiplin() {
   const email = (document.getElementById('disp-email-input')?.value || '').trim().toLowerCase();
   const statusSekatan = (document.getElementById('disp-status-select')?.value || 'DISEKAT').trim().toUpperCase();
   const catatan = (document.getElementById('disp-catatan-input')?.value || '').trim();
-  const nama = (document.getElementById('disp-nama-hidden')?.value || '').trim();
-  const dorm = (document.getElementById('disp-dorm-hidden')?.value || '').trim();
-  const kelas = (document.getElementById('disp-kelas-hidden')?.value || '').trim();
+  const dorm = (state.dispFilterDorm || document.getElementById('disp-filter-dorm')?.value || '').trim();
+  const kelas = (state.dispFilterKelas || document.getElementById('disp-filter-kelas')?.value || '').trim();
+  let nama = (state.dispSelectedNama || '').trim();
+
+  if (!nama && email) {
+    const found = (state.disiplinStudents || []).find(s => s.email === email);
+    if (found) nama = found.nama;
+  }
 
   if (!email) {
-    showToast("Sila pilih atau masukkan ID DELIMa pelajar.");
+    showToast("Sila pilih pelajar atau masukkan ID DELIMa pelajar.");
     return;
   }
   if (!catatan) {
