@@ -3,12 +3,21 @@
 // Fail: jualan.js (Log Masuk Admin Jualan Khusus: 12345)
 // ============================================================
 
+const DEFAULT_JUALAN_PAGE_TITLE = "Jualan Peralatan Asrama";
+const DEFAULT_JUALAN_PAGE_SUBTITLE = "Pilih peralatan asrama dan hantar pesanan terus ke rekod sORDER.";
+
 function ensureJualanState() {
   if (typeof state === 'undefined') {
     window.state = {};
   }
   if (state.jualanAdminPass === undefined) {
     state.jualanAdminPass = sessionStorage.getItem('easrama_jualan_admin_pass') || null;
+  }
+  if (!state.jualanHeader || typeof state.jualanHeader !== 'object') {
+    state.jualanHeader = JSON.parse(localStorage.getItem('easrama_jualan_header')) || {
+      title: DEFAULT_JUALAN_PAGE_TITLE,
+      subtitle: DEFAULT_JUALAN_PAGE_SUBTITLE
+    };
   }
   if (!Array.isArray(state.jualanItems)) {
     state.jualanItems = JSON.parse(sessionStorage.getItem('easrama_jualan_items')) || [];
@@ -40,6 +49,29 @@ function getActiveJualanAdminPass() {
   return state.jualanAdminPass || state.adminPass || null;
 }
 
+function getAutoBuyerProfile() {
+  const studentProf = (typeof state !== 'undefined' && state.studentData && state.studentData.profile) || null;
+  const guardianProf = (typeof state !== 'undefined' && state.guardianChildData && state.guardianChildData.profile) || null;
+  const prof = studentProf || guardianProf || null;
+
+  if (!prof) {
+    return { hasProfile: false, nama: "", dorm: "", kelas: "" };
+  }
+
+  const cleanVal = (v) => {
+    const s = String(v || "").trim();
+    return (!s || s === "MAKLUMAT TIDAK LENGKAP") ? "-" : s;
+  };
+
+  const nama = cleanVal(prof.nama);
+  return {
+    hasProfile: nama !== "-",
+    nama: nama === "-" ? "" : nama,
+    dorm: cleanVal(prof.dorm),
+    kelas: cleanVal(prof.kelas)
+  };
+}
+
 async function fetchJualanCatalog(forceRefresh) {
   ensureJualanState();
   if (!forceRefresh && state.jualanCatalogLoaded && Array.isArray(state.jualanItems) && state.jualanItems.length > 0) {
@@ -47,9 +79,18 @@ async function fetchJualanCatalog(forceRefresh) {
   }
   const res = await callApi({ action: 'getJualanCatalog' });
   state.jualanCatalogLoaded = true;
-  if (res && res.status === 'success' && Array.isArray(res.items)) {
-    state.jualanItems = res.items;
-    sessionStorage.setItem('easrama_jualan_items', JSON.stringify(state.jualanItems));
+  if (res && res.status === 'success') {
+    if (res.header) {
+      state.jualanHeader = {
+        title: res.header.title || DEFAULT_JUALAN_PAGE_TITLE,
+        subtitle: res.header.subtitle || DEFAULT_JUALAN_PAGE_SUBTITLE
+      };
+      localStorage.setItem('easrama_jualan_header', JSON.stringify(state.jualanHeader));
+    }
+    if (Array.isArray(res.items)) {
+      state.jualanItems = res.items;
+      sessionStorage.setItem('easrama_jualan_items', JSON.stringify(state.jualanItems));
+    }
     if (state.currentTab === 'jualan') renderCurrentTab();
   }
   const activePass = getActiveJualanAdminPass();
@@ -64,6 +105,13 @@ async function fetchAdminJualanOrders() {
   if (!activePass) return;
   const res = await callApi({ action: 'adminGetOrders', adminPass: activePass });
   if (res && res.status === 'success') {
+    if (res.header) {
+      state.jualanHeader = {
+        title: res.header.title || DEFAULT_JUALAN_PAGE_TITLE,
+        subtitle: res.header.subtitle || DEFAULT_JUALAN_PAGE_SUBTITLE
+      };
+      localStorage.setItem('easrama_jualan_header', JSON.stringify(state.jualanHeader));
+    }
     if (Array.isArray(res.items)) {
       state.jualanItems = res.items;
       sessionStorage.setItem('easrama_jualan_items', JSON.stringify(state.jualanItems));
@@ -90,7 +138,7 @@ function openJualanAdminLoginModal() {
 
       <div>
         <h3 class="text-base font-extrabold text-blue-950">Log Masuk Admin Jualan</h3>
-        <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan Admin Jualan untuk memuat naik item ke pangkalan data <strong>sJUAL</strong> dan menyemak <strong>sORDER</strong>.</p>
+        <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan Admin Jualan untuk memuat naik item ke pangkalan data <strong>sJUAL</strong> dan mengedit paparan jualan.</p>
       </div>
 
       <input
@@ -130,6 +178,13 @@ async function submitJualanAdminLogin() {
   if (res && res.status === 'success') {
     state.jualanAdminPass = pass;
     sessionStorage.setItem('easrama_jualan_admin_pass', pass);
+    if (res.header) {
+      state.jualanHeader = {
+        title: res.header.title || DEFAULT_JUALAN_PAGE_TITLE,
+        subtitle: res.header.subtitle || DEFAULT_JUALAN_PAGE_SUBTITLE
+      };
+      localStorage.setItem('easrama_jualan_header', JSON.stringify(state.jualanHeader));
+    }
     if (Array.isArray(res.items)) {
       state.jualanItems = res.items;
       sessionStorage.setItem('easrama_jualan_items', JSON.stringify(state.jualanItems));
@@ -157,6 +212,80 @@ function logoutJualanAdmin() {
   sessionStorage.removeItem('easrama_jualan_admin_pass');
   renderCurrentTab();
   showToast("Sesi Admin Jualan telah dikunci.");
+}
+
+function openAdminEditJualanHeaderModal() {
+  ensureJualanState();
+  const activePass = getActiveJualanAdminPass();
+  if (!activePass) {
+    openJualanAdminLoginModal();
+    return;
+  }
+
+  const curTitle = state.jualanHeader.title || DEFAULT_JUALAN_PAGE_TITLE;
+  const curSubtitle = state.jualanHeader.subtitle || DEFAULT_JUALAN_PAGE_SUBTITLE;
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-blue-950">Edit Tajuk &amp; Penerangan Jualan</h3>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <div class="space-y-2.5">
+        <div>
+          <label class="text-[11px] font-bold text-slate-700 block mb-1">Tajuk Utama Jualan</label>
+          <input id="jual-edit-title" type="text" value="${String(curTitle).replace(/"/g, '&quot;')}" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600" />
+        </div>
+
+        <div>
+          <label class="text-[11px] font-bold text-slate-700 block mb-1">Penerangan Jualan</label>
+          <textarea id="jual-edit-subtitle" rows="3" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs text-slate-800 focus:outline-none focus:border-blue-600">${String(curSubtitle)}</textarea>
+        </div>
+
+        <button id="btn-save-jual-header" onclick="submitAdminSaveJualanHeader()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
+          <i data-lucide="save" class="w-4 h-4"></i> Simpan Perubahan Teks
+        </button>
+      </div>
+    </div>
+  `);
+}
+
+async function submitAdminSaveJualanHeader() {
+  ensureJualanState();
+  const activePass = getActiveJualanAdminPass();
+  if (!activePass) return;
+
+  const title = (document.getElementById('jual-edit-title')?.value || '').trim() || DEFAULT_JUALAN_PAGE_TITLE;
+  const subtitle = (document.getElementById('jual-edit-subtitle')?.value || '').trim() || DEFAULT_JUALAN_PAGE_SUBTITLE;
+
+  const btn = document.getElementById('btn-save-jual-header');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menyimpan...</span>`;
+  }
+
+  const res = await callApi({
+    action: 'adminSaveJualanHeader',
+    adminPass: activePass,
+    title,
+    subtitle
+  });
+
+  if (res && res.status === 'success') {
+    state.jualanHeader = res.header || { title, subtitle };
+    localStorage.setItem('easrama_jualan_header', JSON.stringify(state.jualanHeader));
+    closeModal();
+    renderCurrentTab();
+    showToast(res.message || "Teks paparan jualan dikemas kini.");
+  } else {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `<i data-lucide="save" class="w-4 h-4"></i> Simpan Perubahan Teks`;
+      lucide.createIcons();
+    }
+    showToast(res?.message || "Gagal menyimpan perubahan.");
+  }
 }
 
 function openAdminAddJualItemModal() {
@@ -363,24 +492,36 @@ function openJualanCheckoutModal() {
     return;
   }
 
+  const buyer = getAutoBuyerProfile();
+  if (!buyer.hasProfile) {
+    openModal(`
+      <div class="space-y-3 text-center">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full">LOG MASUK DIPERLUKAN</span>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+          <i data-lucide="user-check" class="w-6 h-6"></i>
+        </div>
+        <h3 class="text-base font-extrabold text-blue-950">Sahkan Identiti Pelajar</h3>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Untuk mengisi <strong>NAMA</strong>, <strong>DORM</strong>, dan <strong>KELAS</strong> secara automatik, sila log masuk melalui <strong>Portal Pelajar</strong> atau pautkan akaun anak di <strong>Portal Penjaga</strong> terlebih dahulu.
+        </p>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button onclick="closeModal(); switchTab('pelajar');" class="py-2.5 bg-blue-600 text-white rounded-xl text-xs font-extrabold">Portal Pelajar</button>
+          <button onclick="closeModal(); switchTab('penjaga');" class="py-2.5 bg-blue-800 text-white rounded-xl text-xs font-extrabold">Portal Penjaga</button>
+        </div>
+      </div>
+    `);
+    return;
+  }
+
   const summary = getJualanTotalSummary();
-  const defaultName =
-    (state.studentData && state.studentData.profile && state.studentData.profile.nama) ||
-    (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.nama) ||
-    '';
-  const defaultDorm =
-    (state.studentData && state.studentData.profile && state.studentData.profile.dorm) ||
-    (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.dorm) ||
-    '';
-  const defaultKelas =
-    (state.studentData && state.studentData.profile && state.studentData.profile.kelas) ||
-    (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.kelas) ||
-    '';
 
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-extrabold text-blue-950">Hantar Pesanan (sORDER)</h3>
+        <h3 class="text-base font-extrabold text-blue-950">Hantar Pesanan</h3>
         <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
 
@@ -392,30 +533,35 @@ function openJualanCheckoutModal() {
           </div>
         `).join('')}
         <div class="pt-2 border-t border-blue-200/70 flex items-center justify-between text-xs font-extrabold text-blue-950">
-          <span>Jumlah (${summary.totalQty} item)</span>
-          <span class="text-blue-700">${formatRM(summary.totalAmount)}</span>
+          <span>Jumlah Bayaran (${summary.totalQty} item)</span>
+          <span class="text-blue-700 text-sm">${formatRM(summary.totalAmount)}</span>
         </div>
       </div>
 
-      <div class="space-y-2">
-        <div>
-          <label class="text-[11px] font-bold text-slate-700 block mb-1">NAMA</label>
-          <input id="jualan-order-nama" type="text" value="${String(defaultName).replace(/"/g, '&quot;')}" placeholder="Nama penuh pelajar / pemesan" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
+      <!-- MAKLUMAT PELAJAR DIISI AUTOMATIK (SEMAKAN SAHAJA) -->
+      <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-extrabold text-blue-800 uppercase tracking-wide">Semakan Maklumat Pelajar</span>
+          <span class="text-[9px] font-bold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">Automatik</span>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="text-[11px] font-bold text-slate-700 block mb-1">DORM</label>
-            <input id="jualan-order-dorm" type="text" value="${String(defaultDorm).replace(/"/g, '&quot;')}" placeholder="Cth: D4" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
+        <div class="space-y-1">
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-500">NAMA:</span>
+            <span class="font-extrabold text-blue-950 text-right">${buyer.nama}</span>
           </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-700 block mb-1">KELAS</label>
-            <input id="jualan-order-kelas" type="text" value="${String(defaultKelas).replace(/"/g, '&quot;')}" placeholder="Cth: 1DBF" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-500">DORM:</span>
+            <span class="font-extrabold text-blue-950 text-right">${buyer.dorm}</span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-500">KELAS:</span>
+            <span class="font-extrabold text-blue-950 text-right">${buyer.kelas}</span>
           </div>
         </div>
       </div>
 
       <button id="btn-submit-jualan-order" onclick="submitJualanOrder()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
-        <i data-lucide="send" class="w-4 h-4"></i> Sahkan &amp; Rekod ke sORDER
+        <i data-lucide="credit-card" class="w-4 h-4"></i> Sahkan &amp; Buat Bayaran
       </button>
     </div>
   `);
@@ -423,12 +569,9 @@ function openJualanCheckoutModal() {
 
 async function submitJualanOrder() {
   ensureJualanState();
-  const nama = (document.getElementById('jualan-order-nama')?.value || '').trim();
-  const dorm = (document.getElementById('jualan-order-dorm')?.value || '').trim();
-  const kelas = (document.getElementById('jualan-order-kelas')?.value || '').trim();
-
-  if (!nama) {
-    showToast("Sila masukkan NAMA pemesan.");
+  const buyer = getAutoBuyerProfile();
+  if (!buyer.hasProfile) {
+    showToast("Sila log masuk Pelajar atau Penjaga terlebih dahulu.");
     return;
   }
 
@@ -452,17 +595,18 @@ async function submitJualanOrder() {
     return;
   }
 
+  const summary = getJualanTotalSummary();
   const btn = document.getElementById('btn-submit-jualan-order');
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menghantar ke sORDER...</span>`;
+    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Memproses Pesanan &amp; Bayaran...</span>`;
   }
 
   const res = await callApi({
     action: 'submitJualanOrder',
-    nama,
-    dorm: dorm || '-',
-    kelas: kelas || '-',
+    nama: buyer.nama,
+    dorm: buyer.dorm || '-',
+    kelas: buyer.kelas || '-',
     orders
   });
 
@@ -477,16 +621,51 @@ async function submitJualanOrder() {
     }
     state.jualanCart = {};
     sessionStorage.removeItem('easrama_jualan_cart');
-    closeModal();
     renderCurrentTab();
-    showToast(res.message || "Tempahan berjaya direkodkan ke sORDER.");
+
+    // Paparkan resit ringkas pengesahan & arahan bayaran selepas pesanan disahkan
+    openModal(`
+      <div class="space-y-3 text-center">
+        <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+          <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full">PESANAN DISAHKAN</span>
+          <h3 class="text-base font-extrabold text-blue-950 mt-1.5">Sedia Untuk Bayaran</h3>
+          <p class="text-xs text-slate-600 mt-1 leading-relaxed">
+            Pesanan bagi <strong>${buyer.nama}</strong> (${buyer.kelas} • ${buyer.dorm}) berjumlah <strong>${formatRM(summary.totalAmount)}</strong> telah direkodkan.
+          </p>
+        </div>
+
+        <div class="p-3 rounded-2xl bg-blue-50 border border-blue-100 text-left text-xs space-y-1">
+          ${orders.map(o => `
+            <div class="flex justify-between gap-2">
+              <span class="text-slate-700">${o.item} (${o.qty}x)</span>
+              <span class="font-bold text-blue-950">${formatRM(o.harga * o.qty)}</span>
+            </div>
+          `).join('')}
+          <div class="pt-1.5 border-t border-blue-200 flex justify-between font-extrabold text-blue-950">
+            <span>Jumlah Perlu Dibayar</span>
+            <span class="text-blue-700">${formatRM(summary.totalAmount)}</span>
+          </div>
+        </div>
+
+        <p class="text-[11px] text-slate-500 leading-snug">
+          Sila selesaikan bayaran berjumlah <strong>${formatRM(summary.totalAmount)}</strong> kepada pihak koperasi / warden asrama dengan merujuk nama pelajar di atas.
+        </p>
+
+        <button onclick="closeModal()" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow">
+          Selesai
+        </button>
+      </div>
+    `);
   } else {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = `<i data-lucide="send" class="w-4 h-4"></i> Sahkan &amp; Rekod ke sORDER`;
+      btn.innerHTML = `<i data-lucide="credit-card" class="w-4 h-4"></i> Sahkan &amp; Buat Bayaran`;
       lucide.createIcons();
     }
-    showToast(res?.message || "Gagal menghantar pesanan.");
+    showToast(res?.message || "Gagal memproses pesanan.");
   }
 }
 
@@ -511,17 +690,19 @@ function renderJualan(container) {
   const summary = getJualanTotalSummary();
   const isJualanAdmin = Boolean(getActiveJualanAdminPass());
   const orders = Array.isArray(state.jualanOrders) ? state.jualanOrders : [];
+  const pageTitle = state.jualanHeader.title || DEFAULT_JUALAN_PAGE_TITLE;
+  const pageSubtitle = state.jualanHeader.subtitle || DEFAULT_JUALAN_PAGE_SUBTITLE;
 
   container.innerHTML = `
     <div class="rounded-3xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-4 text-white shadow-md relative overflow-hidden">
       <div class="relative z-10 flex items-start justify-between gap-2">
-        <div>
+        <div class="min-w-0">
           <span class="text-[9px] font-extrabold uppercase tracking-wider bg-white/15 border border-white/25 px-2.5 py-0.5 rounded-full">
-            KEDAI PERALATAN ASRAMA • sJUAL &amp; sORDER
+            KEDAI PERALATAN ASRAMA
           </span>
-          <h2 class="text-base font-extrabold mt-1.5">Jualan Peralatan Asrama</h2>
-          <p class="text-[11px] text-blue-100 mt-0.5">
-            Pilih peralatan asrama dan hantar pesanan terus ke rekod sORDER.
+          <h2 class="text-base font-extrabold mt-1.5">${pageTitle}</h2>
+          <p class="text-[11px] text-blue-100 mt-0.5 leading-snug">
+            ${pageSubtitle}
           </p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -545,8 +726,8 @@ function renderJualan(container) {
           <button onclick="openAdminAddJualItemModal()" class="py-2.5 px-3 bg-white text-blue-900 hover:bg-blue-50 font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
             <i data-lucide="upload" class="w-4 h-4"></i> Upload Item (sJUAL)
           </button>
-          <button onclick="fetchAdminJualanOrders()" class="py-2.5 px-3 bg-blue-500/40 border border-white/30 text-white hover:bg-blue-500/60 font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 active:scale-98 transition">
-            <i data-lucide="database" class="w-4 h-4"></i> Muat Database
+          <button onclick="openAdminEditJualanHeaderModal()" class="py-2.5 px-3 bg-blue-500/40 border border-white/30 text-white hover:bg-blue-500/60 font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 active:scale-98 transition">
+            <i data-lucide="pencil" class="w-4 h-4"></i> Edit Tajuk &amp; Info
           </button>
         </div>
       ` : ''}
@@ -696,7 +877,7 @@ function renderJualan(container) {
           </button>
         </div>
         <button onclick="openJualanCheckoutModal()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
-          <i data-lucide="clipboard-check" class="w-4 h-4"></i> Hantar Pesanan ke sORDER
+          <i data-lucide="clipboard-check" class="w-4 h-4"></i> Hantar Pesanan
         </button>
       </div>
     ` : ''}
