@@ -95,6 +95,7 @@ let state = {
   announcements: JSON.parse(localStorage.getItem('easrama_announcements')) || [],
   pendingLogoBase64: null,
   studentData: JSON.parse(sessionStorage.getItem('easrama_student_data')) || null,
+  studentProfileExpanded: false,
   guardianChildData: JSON.parse(localStorage.getItem('easrama_guardian_data')) || null,
   guardianCheckingEligibility: false,
   analitikStartDate: '',
@@ -685,8 +686,13 @@ function copyText(txt) {
 }
 
 // ==========================================
-// 5. PORTAL PELAJAR
+// 5. PORTAL PELAJAR (BUTTON PROFILE + URUTAN 1. PERMOHONAN, 2. DISIPLIN, 3. QR)
 // ==========================================
+function toggleStudentProfilePanel() {
+  state.studentProfileExpanded = !state.studentProfileExpanded;
+  renderCurrentTab();
+}
+
 function renderPelajar(container) {
   if (!state.studentData) {
     container.innerHTML = `
@@ -730,10 +736,39 @@ function renderPelajar(container) {
     return;
   }
 
-  const { profile, leaves } = state.studentData;
+  const { profile, leaves, disiplin } = state.studentData;
   const elig = evaluateConsecutiveAdaEligibility(state.studentData);
+  const isBlocked = Boolean(disiplin && disiplin.blocked);
+
+  // Bahagian Profil Pelajar (sPENDAFTARAN) apabila butang PROFILE ditekan
+  const profileCollapsibleHtml = state.studentProfileExpanded ? `
+    <div class="ios-card p-4 space-y-2.5 border border-blue-200 bg-white">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold text-blue-950">Profil Pelajar (sPENDAFTARAN)</h3>
+          <p class="text-[10px] text-slate-400">Ruangan kosong ditandakan sebagai maklumat tidak lengkap</p>
+        </div>
+        <button onclick="toggleStudentProfilePanel()" class="text-xs font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-xl">
+          Tutup
+        </button>
+      </div>
+      <div class="divide-y divide-slate-100 text-xs">
+        ${(profile.fields && profile.fields.length > 0) ? profile.fields.map(f => `
+          <div class="py-2.5 flex justify-between items-start gap-3">
+            <span class="text-slate-500 shrink-0 max-w-[45%]">${f.label}</span>
+            <div class="text-right break-words">${formatProfileValue(f.value)}</div>
+          </div>
+        `).join('') : `
+          <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Nama</span>${formatProfileValue(profile.nama)}</div>
+          <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Kelas</span>${formatProfileValue(profile.kelas)}</div>
+          <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Dorm</span>${formatProfileValue(profile.dorm)}</div>
+        `}
+      </div>
+    </div>
+  ` : '';
 
   container.innerHTML = `
+    <!-- Kad Utama Pelajar + Butang PROFILE -->
     <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-start justify-between gap-2">
         <div>
@@ -743,7 +778,12 @@ function renderPelajar(container) {
           <h2 class="text-base font-extrabold text-blue-950 mt-1.5">${profile.nama}</h2>
           <p class="text-xs text-slate-500">${profile.email}</p>
         </div>
-        <button onclick="logoutStudent()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl shrink-0">Keluar</button>
+        <div class="flex flex-col gap-1.5 items-end shrink-0">
+          <button onclick="logoutStudent()" class="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl">Keluar</button>
+          <button onclick="refreshStudentData()" class="text-[11px] font-bold text-blue-600 flex items-center gap-1">
+            <i data-lucide="refresh-cw" class="w-3 h-3"></i> Segar Semula
+          </button>
+        </div>
       </div>
 
       <div class="p-3 rounded-2xl ${!elig.eligible ? 'bg-rose-50 border border-rose-200' : 'bg-blue-50 border border-blue-200'} flex items-center justify-between gap-2">
@@ -764,48 +804,31 @@ function renderPelajar(container) {
         </span>
       </div>
 
-      <button onclick="switchTab('analitik')" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-xs transition">
-        <i data-lucide="bar-chart-3" class="w-4 h-4"></i> Lihat Kehadiran Pagi & Malam di Tab Analitik
-      </button>
-    </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="toggleStudentProfilePanel()" class="py-2.5 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs transition ${
+          state.studentProfileExpanded
+            ? 'bg-blue-900 text-white'
+            : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200'
+        }">
+          <i data-lucide="user-check" class="w-4 h-4"></i> PROFILE
+        </button>
 
-    <div class="ios-card p-4 space-y-2.5 border border-blue-100">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-base font-extrabold text-blue-950">Profil Pelajar (sPENDAFTARAN)</h3>
-          <p class="text-[10px] text-slate-400">Ruangan kosong ditandakan sebagai maklumat tidak lengkap</p>
-        </div>
-        <button onclick="refreshStudentData()" class="text-xs font-bold text-blue-600 flex items-center gap-1">
-          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Segar Semula
+        <button onclick="switchTab('analitik')" class="py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-xs transition">
+          <i data-lucide="bar-chart-3" class="w-4 h-4"></i> Analitik Hadir
         </button>
       </div>
-      <div class="divide-y divide-slate-100 text-xs">
-        ${(profile.fields && profile.fields.length > 0) ? profile.fields.map(f => `
-          <div class="py-2.5 flex justify-between items-start gap-3">
-            <span class="text-slate-500 shrink-0 max-w-[45%]">${f.label}</span>
-            <div class="text-right break-words">${formatProfileValue(f.value)}</div>
-          </div>
-        `).join('') : `
-          <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Nama</span>${formatProfileValue(profile.nama)}</div>
-          <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Kelas</span>${formatProfileValue(profile.kelas)}</div>
-          <div class="py-2 flex justify-between items-center gap-2"><span class="text-slate-500">Dorm</span>${formatProfileValue(profile.dorm)}</div>
-        `}
-      </div>
     </div>
 
-    <div class="ios-card p-4 text-center space-y-3 border border-blue-100">
-      <div>
-        <h3 class="text-base font-extrabold text-blue-950">Kod QR Akaun Pelajar</h3>
-        <p class="text-[11px] text-slate-500">Kongsikan kod QR ini kepada penjaga anda untuk memautkan pemantauan anak.</p>
-      </div>
-      <div id="student-qrcode" class="flex justify-center p-3 bg-white rounded-2xl border border-blue-200 w-fit mx-auto"></div>
-      <button onclick="copyText('${profile.email}')" class="text-xs font-bold text-blue-700 bg-blue-50 px-4 py-2 rounded-xl inline-flex items-center gap-1.5">
-        <i data-lucide="share-2" class="w-3.5 h-3.5"></i> Salin ID DELIMa
-      </button>
-    </div>
+    ${profileCollapsibleHtml}
 
+    <!-- 1) STATUS PERMOHONAN BALIK KAMPUNG -->
     <div class="ios-card p-4 space-y-3 border border-blue-100">
-      <h3 class="text-base font-extrabold text-blue-950">Status Permohonan Balik Kampung</h3>
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-blue-950">1) Status Permohonan Balik Kampung</h3>
+        <span class="text-[10px] font-extrabold bg-blue-50 text-blue-700 px-2.5 py-0.5 rounded-full">
+          ${(leaves && leaves.length) || 0} Rekod
+        </span>
+      </div>
       ${(!leaves || leaves.length === 0) ? `
         <p class="text-xs text-slate-400 text-center py-3">Tiada permohonan balik kampung dibuat oleh penjaga setakat ini.</p>
       ` : leaves.map(l => `
@@ -822,6 +845,41 @@ function renderPelajar(container) {
           <p class="text-xs font-bold text-slate-800">Tarikh Pulang Asrama: ${formatMalayDateLabel(l.tarikhPulang, l.pulangIso)}</p>
         </div>
       `).join('')}
+    </div>
+
+    <!-- 2) REKOD DISIPLIN -->
+    <div class="ios-card p-4 space-y-2.5 border ${isBlocked ? 'border-rose-200 bg-rose-50/30' : 'border-blue-100'}">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-base font-extrabold text-blue-950">2) Rekod Disiplin</h3>
+        <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
+          isBlocked ? 'bg-rose-600 text-white' : 'bg-blue-100 text-blue-800'
+        }">
+          ${isBlocked ? 'DISEKAT' : 'TIADA SEKATAN'}
+        </span>
+      </div>
+      ${isBlocked ? `
+        <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200 space-y-1 text-xs">
+          <p class="font-extrabold text-rose-700">Status Sekatan Balik Kampung: DISEKAT</p>
+          <p class="text-rose-800"><strong>Catatan / Kesalahan:</strong> ${disiplin.catatan || '-'}</p>
+          ${disiplin.tarikhKemaskini ? `<p class="text-[10px] text-rose-500">Dikemaskini: ${disiplin.tarikhKemaskini}</p>` : ''}
+        </div>
+      ` : `
+        <p class="text-xs text-slate-600 bg-blue-50/50 p-3 rounded-2xl border border-blue-100">
+          Tiada rekod sekatan disiplin aktif (sDISIPLIN) direkodkan atas akaun anda.
+        </p>
+      `}
+    </div>
+
+    <!-- 3) KOD QR AKAUN PELAJAR -->
+    <div class="ios-card p-4 text-center space-y-3 border border-blue-100">
+      <div>
+        <h3 class="text-base font-extrabold text-blue-950">3) Kod QR Akaun Pelajar</h3>
+        <p class="text-[11px] text-slate-500">Kongsikan kod QR ini kepada penjaga anda untuk memautkan pemantauan anak.</p>
+      </div>
+      <div id="student-qrcode" class="flex justify-center p-3 bg-white rounded-2xl border border-blue-200 w-fit mx-auto"></div>
+      <button onclick="copyText('${profile.email}')" class="text-xs font-bold text-blue-700 bg-blue-50 px-4 py-2 rounded-xl inline-flex items-center gap-1.5">
+        <i data-lucide="share-2" class="w-3.5 h-3.5"></i> Salin ID DELIMa
+      </button>
     </div>
   `;
 
@@ -879,8 +937,10 @@ async function handleStudentLogin() {
       attendance: res.attendance,
       rawAttendance: res.rawAttendance || [],
       eligibility: res.eligibility || null,
+      disiplin: res.disiplin || null,
       leaves: res.leaves
     };
+    state.studentProfileExpanded = false;
     if (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.email === email) {
       state.guardianChildData = { ...state.studentData };
       localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
@@ -921,6 +981,7 @@ async function refreshStudentData() {
       attendance: res.attendance,
       rawAttendance: res.rawAttendance || [],
       eligibility: res.eligibility || null,
+      disiplin: res.disiplin || null,
       leaves: res.leaves
     };
     if (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.email === res.profile.email) {
@@ -935,6 +996,7 @@ async function refreshStudentData() {
 
 function logoutStudent() {
   state.studentData = null;
+  state.studentProfileExpanded = false;
   state.analitikStartDate = '';
   state.analitikEndDate = '';
   sessionStorage.removeItem('easrama_student_data');
@@ -1015,7 +1077,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA (SEMAKAN SEKATAN sDISIPLIN + KELAYAKAN + KUOTA 2)
+// 6. PORTAL PENJAGA
 // ==========================================
 function renderPenjaga(container) {
   if (!state.guardianChildData) {
@@ -1854,7 +1916,7 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN (4 PILIHAN: PERMOHONAN, PENGUMUMAN, DISIPLIN, SETTING)
+// 8. PANEL ADMIN / WARDEN
 // ==========================================
 function setAdminSection(sectionName) {
   state.adminSection = sectionName;
