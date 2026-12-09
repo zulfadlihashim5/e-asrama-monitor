@@ -470,6 +470,8 @@ function switchTab(tab) {
     syncAdminLeavesSilent();
   } else if (tab === 'home') {
     fetchRemoteBranding();
+  } else if (tab === 'jualan' && typeof fetchJualanCatalog === 'function') {
+    fetchJualanCatalog(true);
   }
 
   renderCurrentTab();
