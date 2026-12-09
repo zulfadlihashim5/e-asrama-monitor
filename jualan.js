@@ -3,13 +3,32 @@
 // Fail: jualan.js (Log Masuk Admin Jualan Khusus: 12345)
 // ============================================================
 
-state.jualanAdminPass = sessionStorage.getItem('easrama_jualan_admin_pass') || null;
-state.jualanItems = JSON.parse(sessionStorage.getItem('easrama_jualan_items')) || [];
-state.jualanOrders = JSON.parse(sessionStorage.getItem('easrama_jualan_orders')) || [];
-state.jualanCart = JSON.parse(sessionStorage.getItem('easrama_jualan_cart')) || {};
-state.jualanCategoryFilter = state.jualanCategoryFilter || 'SEMUA';
-state.jualanSearchQuery = state.jualanSearchQuery || '';
-state.jualanCatalogLoaded = false;
+function ensureJualanState() {
+  if (typeof state === 'undefined') {
+    window.state = {};
+  }
+  if (state.jualanAdminPass === undefined) {
+    state.jualanAdminPass = sessionStorage.getItem('easrama_jualan_admin_pass') || null;
+  }
+  if (!Array.isArray(state.jualanItems)) {
+    state.jualanItems = JSON.parse(sessionStorage.getItem('easrama_jualan_items')) || [];
+  }
+  if (!Array.isArray(state.jualanOrders)) {
+    state.jualanOrders = JSON.parse(sessionStorage.getItem('easrama_jualan_orders')) || [];
+  }
+  if (!state.jualanCart || typeof state.jualanCart !== 'object') {
+    state.jualanCart = JSON.parse(sessionStorage.getItem('easrama_jualan_cart')) || {};
+  }
+  if (!state.jualanCategoryFilter) {
+    state.jualanCategoryFilter = 'SEMUA';
+  }
+  if (state.jualanSearchQuery === undefined) {
+    state.jualanSearchQuery = '';
+  }
+  if (state.jualanCatalogLoaded === undefined) {
+    state.jualanCatalogLoaded = false;
+  }
+}
 
 function formatRM(amount) {
   const num = Number(amount || 0);
@@ -17,10 +36,12 @@ function formatRM(amount) {
 }
 
 function getActiveJualanAdminPass() {
+  ensureJualanState();
   return state.jualanAdminPass || state.adminPass || null;
 }
 
 async function fetchJualanCatalog(forceRefresh) {
+  ensureJualanState();
   if (!forceRefresh && state.jualanCatalogLoaded && Array.isArray(state.jualanItems) && state.jualanItems.length > 0) {
     return;
   }
@@ -38,6 +59,7 @@ async function fetchJualanCatalog(forceRefresh) {
 }
 
 async function fetchAdminJualanOrders() {
+  ensureJualanState();
   const activePass = getActiveJualanAdminPass();
   if (!activePass) return;
   const res = await callApi({ action: 'adminGetOrders', adminPass: activePass });
@@ -91,6 +113,7 @@ function openJualanAdminLoginModal() {
 }
 
 async function submitJualanAdminLogin() {
+  ensureJualanState();
   const pass = (document.getElementById('jualan-admin-pass-input')?.value || '').trim();
   if (!pass) {
     showToast("Sila masukkan kata laluan Admin Jualan.");
@@ -129,6 +152,7 @@ async function submitJualanAdminLogin() {
 }
 
 function logoutJualanAdmin() {
+  ensureJualanState();
   state.jualanAdminPass = null;
   sessionStorage.removeItem('easrama_jualan_admin_pass');
   renderCurrentTab();
@@ -185,6 +209,7 @@ function openAdminAddJualItemModal() {
 }
 
 async function submitAdminAddJualItem() {
+  ensureJualanState();
   const activePass = getActiveJualanAdminPass();
   if (!activePass) {
     openJualanAdminLoginModal();
@@ -241,6 +266,7 @@ async function submitAdminAddJualItem() {
 }
 
 async function deleteAdminJualItem(rowNumber) {
+  ensureJualanState();
   const activePass = getActiveJualanAdminPass();
   if (!activePass) return;
   showToast("Memadam item dari sJUAL...");
@@ -262,6 +288,7 @@ async function deleteAdminJualItem(rowNumber) {
 }
 
 function getJualanTotalSummary() {
+  ensureJualanState();
   const items = Array.isArray(state.jualanItems) ? state.jualanItems : [];
   const cart = state.jualanCart || {};
   let totalQty = 0;
@@ -280,16 +307,19 @@ function getJualanTotalSummary() {
 }
 
 function setJualanCategoryFilter(cat) {
+  ensureJualanState();
   state.jualanCategoryFilter = cat || 'SEMUA';
   renderCurrentTab();
 }
 
 function setJualanSearchQuery(q) {
+  ensureJualanState();
   state.jualanSearchQuery = q || '';
   renderCurrentTab();
 }
 
 function updateJualanQty(itemKey, delta, maxQty) {
+  ensureJualanState();
   if (!state.jualanCart) state.jualanCart = {};
   const current = Math.max(0, parseInt(state.jualanCart[itemKey] || 0, 10));
   let next = Math.max(0, current + Number(delta || 0));
@@ -310,6 +340,7 @@ function updateJualanQty(itemKey, delta, maxQty) {
 }
 
 function clearJualanCart() {
+  ensureJualanState();
   state.jualanCart = {};
   sessionStorage.removeItem('easrama_jualan_cart');
   renderCurrentTab();
@@ -317,6 +348,7 @@ function clearJualanCart() {
 }
 
 function openJualanCheckoutModal() {
+  ensureJualanState();
   const items = Array.isArray(state.jualanItems) ? state.jualanItems : [];
   const cart = state.jualanCart || {};
   const selectedRows = items
@@ -390,6 +422,7 @@ function openJualanCheckoutModal() {
 }
 
 async function submitJualanOrder() {
+  ensureJualanState();
   const nama = (document.getElementById('jualan-order-nama')?.value || '').trim();
   const dorm = (document.getElementById('jualan-order-dorm')?.value || '').trim();
   const kelas = (document.getElementById('jualan-order-kelas')?.value || '').trim();
@@ -458,6 +491,7 @@ async function submitJualanOrder() {
 }
 
 function renderJualan(container) {
+  ensureJualanState();
   const items = Array.isArray(state.jualanItems) ? state.jualanItems : [];
   const cart = state.jualanCart || {};
   const activeCat = state.jualanCategoryFilter || 'SEMUA';
@@ -520,7 +554,6 @@ function renderJualan(container) {
     </div>
 
     ${isJualanAdmin ? `
-      <!-- PAPARAN DATABASE sJUAL UNTUK UPLOAD & URUS PRODUK -->
       <div class="ios-card p-4 space-y-3 border border-blue-200 bg-white">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -669,7 +702,6 @@ function renderJualan(container) {
     ` : ''}
 
     ${isJualanAdmin ? `
-      <!-- PAPARAN DATABASE sORDER UNTUK ADMIN JUALAN -->
       <div class="ios-card p-4 space-y-2.5 border border-blue-100">
         <div class="flex items-center justify-between">
           <h3 class="text-base font-extrabold text-blue-950">Database Pesanan (sORDER)</h3>
