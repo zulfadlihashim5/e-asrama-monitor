@@ -740,7 +740,6 @@ function renderPelajar(container) {
   const elig = evaluateConsecutiveAdaEligibility(state.studentData);
   const isBlocked = Boolean(disiplin && disiplin.blocked);
 
-  // Bahagian Profil Pelajar (sPENDAFTARAN) apabila butang PROFILE ditekan
   const profileCollapsibleHtml = state.studentProfileExpanded ? `
     <div class="ios-card p-4 space-y-2.5 border border-blue-200 bg-white">
       <div class="flex items-center justify-between">
@@ -768,7 +767,6 @@ function renderPelajar(container) {
   ` : '';
 
   container.innerHTML = `
-    <!-- Kad Utama Pelajar + Butang PROFILE -->
     <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-start justify-between gap-2">
         <div>
@@ -821,7 +819,6 @@ function renderPelajar(container) {
 
     ${profileCollapsibleHtml}
 
-    <!-- 1) STATUS PERMOHONAN BALIK KAMPUNG -->
     <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-extrabold text-blue-950">1) Status Permohonan Balik Kampung</h3>
@@ -847,7 +844,6 @@ function renderPelajar(container) {
       `).join('')}
     </div>
 
-    <!-- 2) REKOD DISIPLIN -->
     <div class="ios-card p-4 space-y-2.5 border ${isBlocked ? 'border-rose-200 bg-rose-50/30' : 'border-blue-100'}">
       <div class="flex items-center justify-between gap-2">
         <h3 class="text-base font-extrabold text-blue-950">2) Rekod Disiplin</h3>
@@ -870,7 +866,6 @@ function renderPelajar(container) {
       `}
     </div>
 
-    <!-- 3) KOD QR AKAUN PELAJAR -->
     <div class="ios-card p-4 text-center space-y-3 border border-blue-100">
       <div>
         <h3 class="text-base font-extrabold text-blue-950">3) Kod QR Akaun Pelajar</h3>
@@ -1744,7 +1739,7 @@ async function executeDeleteLeave(rowNumber) {
 }
 
 // ==========================================
-// 7. TAB ANALITIK
+// 7. TAB ANALITIK (PAPARAN RINGKASAN ANALITIK DIPERKEMAS)
 // ==========================================
 function renderAnalitik(container) {
   const activeRecord = state.studentData || state.guardianChildData;
@@ -1788,9 +1783,11 @@ function renderAnalitik(container) {
   const fullAdaDays = filteredRecords.filter(r => r.overallStatus === 'ADA' || (r.pagiHadir && r.malamHadir)).length;
   const pagiHadirCount = filteredRecords.filter(r => r.pagiHadir).length;
   const malamHadirCount = filteredRecords.filter(r => r.malamHadir).length;
+  const totalAttendedSlots = pagiHadirCount + malamHadirCount;
+  const totalSlots = totalDays * 2;
   const tidakHadirCount = filteredRecords.filter(r => !r.pagiHadir || !r.malamHadir).length;
-  const filteredRate = totalDays > 0
-    ? Math.round(((pagiHadirCount + malamHadirCount) / (totalDays * 2)) * 100)
+  const filteredRate = totalSlots > 0
+    ? Math.round((totalAttendedSlots / totalSlots) * 100)
     : 0;
 
   let rangeBadgeText = "Semua Tarikh";
@@ -1856,14 +1853,24 @@ function renderAnalitik(container) {
         </div>
       </div>
 
+      <!-- KAD RINGKASAN ANALISIS KEHADIRAN DIPERKEMAS -->
       <div class="rounded-2xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-3.5 text-white space-y-3 shadow-sm">
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5">
             <i data-lucide="pie-chart" class="w-4 h-4 text-blue-200"></i>
             <span class="text-xs font-extrabold tracking-tight">Ringkasan Analisis Kehadiran</span>
           </div>
-          <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-white text-blue-800">
+          <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-white text-blue-800 shrink-0">
             ${filteredRate}% Hadir
+          </span>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 bg-white/10 border border-white/15 rounded-xl px-2.5 py-2 text-[10px]">
+          <span class="text-blue-100">Slot Hadir: <strong>${totalAttendedSlots}/${totalSlots}</strong> • Lengkap ADA: <strong>${fullAdaDays}/${totalDays} hari</strong></span>
+          <span class="font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
+            elig.eligible ? 'bg-blue-400/30 text-white' : 'bg-rose-500/30 text-rose-100'
+          }">
+            ${elig.eligible ? 'Layak' : 'Belum Layak'} (${elig.consecutiveDays}/${elig.requiredDays}h ADA)
           </span>
         </div>
 
@@ -1889,6 +1896,10 @@ function renderAnalitik(container) {
             <p class="text-[9px] font-semibold text-blue-100 leading-tight mt-0.5">Sesi Malam</p>
           </div>
         </div>
+
+        <p class="text-[10px] text-blue-100/90 leading-snug">
+          *Peratusan dikira daripada jumlah slot sesi Pagi &amp; Malam hadir (${totalAttendedSlots} daripada ${totalSlots} slot). Kelayakan balik kampung memerlukan <strong>${elig.requiredDays} hari berturut-turut 'ADA'</strong> (semasa: <strong>${elig.consecutiveDays} hari</strong>).
+        </p>
 
         ${tidakHadirCount > 0 ? `
           <p class="text-[10px] text-amber-200 font-semibold flex items-center gap-1 pt-0.5">
