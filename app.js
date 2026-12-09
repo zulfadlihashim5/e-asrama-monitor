@@ -431,7 +431,7 @@ function renderCombinedAttendanceCardHtml(r) {
 function switchTab(tab) {
   state.currentTab = tab;
 
-  ['pelajar', 'penjaga', 'analitik', 'admin'].forEach(t => {
+  ['pelajar', 'penjaga', 'analitik', 'jualan'].forEach(t => {
     const btn = document.getElementById(`nav-${t}`);
     if (!btn) return;
     if (t === tab) {
@@ -459,6 +459,7 @@ function switchTab(tab) {
     pelajar: 'Portal Pelajar',
     penjaga: 'Portal Penjaga',
     analitik: 'Rekod Harian',
+    jualan: 'Jualan Asrama',
     admin: 'Warden / Admin'
   };
   document.getElementById('header-role-badge').textContent = badges[tab] || 'e-Asrama';
@@ -480,7 +481,10 @@ function renderCurrentTab() {
   else if (state.currentTab === 'pelajar') renderPelajar(main);
   else if (state.currentTab === 'penjaga') renderPenjaga(main);
   else if (state.currentTab === 'analitik') renderAnalitik(main);
-  else if (state.currentTab === 'admin') renderAdmin(main);
+  else if (state.currentTab === 'jualan') {
+    if (typeof renderJualan === 'function') renderJualan(main);
+    else main.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Modul jualan sedang dimuatkan...</p>`;
+  } else if (state.currentTab === 'admin') renderAdmin(main);
   lucide.createIcons();
 }
 
@@ -1719,7 +1723,7 @@ async function executeDeleteLeave(rowNumber) {
 }
 
 // ==========================================
-// 7. TAB ANALITIK (20 TARIKH TERKINI SAHAJA & RINGKAS)
+// 7. TAB ANALITIK
 // ==========================================
 function renderAnalitik(container) {
   const activeRecord = state.studentData || state.guardianChildData;
