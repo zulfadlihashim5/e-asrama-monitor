@@ -78,15 +78,46 @@ function markAsInstalledManual() {
 }
 
 // ==========================================
-// 2. KONFIGURASI GOOGLE APPS SCRIPT API TERKINI
+// 2. REKOD TELEFON PELAJAR & KONFIGURASI API
 // ==========================================
 const API_URL = "https://script.google.com/macros/s/AKfycbxF-MG_CvYMu0ma41e40zi3trb2o7GXmKP3U8WNu4R977g6LKg-IFFDXb8m6g0rNCa2Dw/exec";
 const DEFAULT_SYSTEM_TITLE = "SISTEM KEHADIRAN KOLEJ KEDIAMAN KOLEJ VOKASIONAL KERIAN";
 const MAX_ACTIVE_LEAVES = 2;
 const MAX_RECENT_ANALITIK_DAYS = 20;
 
+function getOrCreateDeviceId() {
+  let id = localStorage.getItem('easrama_device_id');
+  if (!id) {
+    id = 'DEV-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+    localStorage.setItem('easrama_device_id', id);
+  }
+  return id;
+}
+
+function isStudentDeviceLocked() {
+  return localStorage.getItem('easrama_is_student_device') === 'true' || Boolean(sessionStorage.getItem('easrama_student_data'));
+}
+
+function markThisDeviceAsStudentPhone() {
+  localStorage.setItem('easrama_is_student_device', 'true');
+  localStorage.removeItem('easrama_guardian_data');
+  sessionStorage.removeItem('easrama_guardian_phone');
+  applyStudentDeviceGuardVisibility();
+}
+
+function applyStudentDeviceGuardVisibility() {
+  const navPenjaga = document.getElementById('nav-penjaga');
+  if (!navPenjaga) return;
+  if (isStudentDeviceLocked()) {
+    navPenjaga.classList.add('hidden');
+  } else {
+    navPenjaga.classList.remove('hidden');
+  }
+}
+
 let state = {
   currentTab: 'home',
+  deviceId: getOrCreateDeviceId(),
   branding: JSON.parse(localStorage.getItem('easrama_branding')) || {
     title: DEFAULT_SYSTEM_TITLE,
     logoBase64: '',
@@ -102,8 +133,10 @@ let state = {
   studentData: JSON.parse(sessionStorage.getItem('easrama_student_data')) || null,
   studentProfileExpanded: false,
   guardianChildData: JSON.parse(localStorage.getItem('easrama_guardian_data')) || null,
-  guardianPin: sessionStorage.getItem('easrama_guardian_pin') || '',
+  guardianPhone: sessionStorage.getItem('easrama_guardian_phone') || '',
   guardianPendingEmail: '',
+  guardianPendingName: '',
+  guardianPendingPhone: '',
   guardianGeoStatus: {
     checked: false,
     allowed: false,
@@ -307,6 +340,7 @@ async function refreshGuardianGeofenceStatus(silent) {
 }
 
 async function syncGuardianDataSilent() {
+  if (isStudentDeviceLocked()) return;
   if (!state.guardianChildData || !state.guardianChildData.profile || !state.guardianChildData.profile.email) return;
   try {
     const res = await callApi({ action: 'guardianAccess', email: state.guardianChildData.profile.email });
@@ -319,6 +353,7 @@ async function syncGuardianDataSilent() {
       }
 
       state.guardianChildData = {
+        guardianInfo: state.guardianChildData.guardianInfo || null,
         profile: res.profile,
         attendance: res.attendance,
         rawAttendance: res.rawAttendance || [],
@@ -381,12 +416,16 @@ function closeModal() {
 async function callApi(payload) {
   state.isLoading = true;
   try {
+    const bodyWithDevice = Object.assign({ deviceId: state.deviceId }, payload);
     const response = await fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(bodyWithDevice)
     });
     const data = await response.json();
+    if (data && data.isStudentDevice) {
+      markThisDeviceAsStudentPhone();
+    }
     return data;
   } catch (err) {
     return { status: 'error', message: 'Ralat rangkaian. Pastikan sambungan internet aktif.' };
@@ -526,11 +565,21 @@ function renderCombinedAttendanceCardHtml(r) {
 // 4. NAVIGASI & PAPARAN UTAMA
 // ==========================================
 function switchTab(tab) {
+  if (tab === 'penjaga' && isStudentDeviceLocked()) {
+    showToast("Peranti ini berdaftar sebagai telefon pelajar.");
+    tab = 'home';
+  }
+
   state.currentTab = tab;
+  applyStudentDeviceGuardVisibility();
 
   ['pelajar', 'penjaga', 'analitik', 'jualan'].forEach(t => {
     const btn = document.getElementById(`nav-${t}`);
     if (!btn) return;
+    if (t === 'penjaga' && isStudentDeviceLocked()) {
+      btn.classList.add('hidden');
+      return;
+    }
     if (t === tab) {
       btn.className = "nav-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl bg-blue-50 text-blue-700 shadow-2xs transition-all duration-200";
     } else {
@@ -598,9 +647,10 @@ function getAnnouncementBadgeStyle(kategori) {
 
 function renderHome(container) {
   const isStudentLogged = Boolean(state.studentData);
-  const isGuardianLogged = Boolean(state.guardianChildData);
+  const isGuardianLogged = Boolean(state.guardianChildData) && !isStudentDeviceLocked();
   const isAdminLogged = Boolean(state.adminPass);
   const isLoggedIn = isStudentLogged || isGuardianLogged || isAdminLogged;
+  const studentDeviceLocked = isStudentDeviceLocked();
 
   if (isLoggedIn) {
     let userLabel = "Pentadbir / Warden";
@@ -616,7 +666,8 @@ function renderHome(container) {
       portalTarget = "pelajar";
       portalBtnLabel = "Ke Portal Pelajar";
     } else if (isGuardianLogged) {
-      userLabel = `Penjaga: ${state.guardianChildData.profile.nama}`;
+      const gName = (state.guardianChildData.guardianInfo && state.guardianChildData.guardianInfo.namaPenjaga) || "Penjaga";
+      userLabel = `${gName} • Anak: ${state.guardianChildData.profile.nama}`;
       portalTarget = "penjaga";
       portalBtnLabel = "Ke Portal Penjaga";
     }
@@ -702,9 +753,11 @@ function renderHome(container) {
           <button onclick="switchTab('pelajar')" class="bg-white text-blue-800 text-xs font-extrabold px-4 py-2.5 rounded-xl shadow active:scale-95 transition">
             Log Masuk Pelajar
           </button>
-          <button onclick="switchTab('penjaga')" class="bg-blue-500/80 border border-white/40 text-white text-xs font-bold px-4 py-2.5 rounded-xl active:scale-95 transition">
-            Portal Penjaga
-          </button>
+          ${!studentDeviceLocked ? `
+            <button onclick="switchTab('penjaga')" class="bg-blue-500/80 border border-white/40 text-white text-xs font-bold px-4 py-2.5 rounded-xl active:scale-95 transition">
+              Portal Penjaga
+            </button>
+          ` : ''}
         </div>
       </div>
       <i data-lucide="shield-check" class="w-32 h-32 text-white/10 absolute -right-4 -bottom-4"></i>
@@ -715,9 +768,9 @@ function renderHome(container) {
         <i data-lucide="lock" class="w-5 h-5"></i>
       </div>
       <div>
-        <h3 class="text-xs font-extrabold text-blue-950">Perlindungan Data & Saringan Lokasi GPS Aktif</h3>
+        <h3 class="text-xs font-extrabold text-blue-950">Perlindungan Data & Kawalan Peranti Aktif</h3>
         <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">
-          Semua kata laluan disulitkan (SHA-256) dan permohonan balik kampung hanya sah dibuat oleh penjaga di luar kawasan asrama dengan PIN Penjaga.
+          Semua kata laluan disulitkan (SHA-256). Telefon pelajar direkodkan dan disekat daripada mengakses Portal Penjaga.
         </p>
       </div>
     </div>
@@ -738,18 +791,20 @@ function renderHome(container) {
           <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Masuk</span>
         </div>
 
-        <div onclick="switchTab('penjaga')" class="py-3 flex items-center justify-between cursor-pointer active:bg-blue-50/60 rounded-xl px-1">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center">
-              <i data-lucide="qr-code" class="w-5 h-5"></i>
+        ${!studentDeviceLocked ? `
+          <div onclick="switchTab('penjaga')" class="py-3 flex items-center justify-between cursor-pointer active:bg-blue-50/60 rounded-xl px-1">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center">
+                <i data-lucide="users" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <p class="text-xs font-extrabold text-blue-950">Penjaga / Ibu Bapa</p>
+                <p class="text-[11px] text-slate-500">Daftar / log masuk penjaga & mohon balik kampung</p>
+              </div>
             </div>
-            <div>
-              <p class="text-xs font-extrabold text-blue-950">Penjaga / Ibu Bapa</p>
-              <p class="text-[11px] text-slate-500">Sahkan PIN Penjaga & mohon balik kampung</p>
-            </div>
+            <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Masuk</span>
           </div>
-          <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Masuk</span>
-        </div>
+        ` : ''}
 
         <div onclick="switchTab('admin')" class="py-3 flex items-center justify-between cursor-pointer active:bg-blue-50/60 rounded-xl px-1">
           <div class="flex items-center gap-3">
@@ -957,7 +1012,7 @@ function renderPelajar(container) {
     <div class="ios-card p-4 text-center space-y-3 border border-blue-100">
       <div>
         <h3 class="text-base font-extrabold text-blue-950">3) Kod QR Akaun Pelajar</h3>
-        <p class="text-[11px] text-slate-500">Kongsikan kod QR ini kepada penjaga anda untuk memautkan pemantauan anak.</p>
+        <p class="text-[11px] text-slate-500">Kongsikan kod QR ini kepada penjaga anda untuk pendaftaran kali pertama.</p>
       </div>
       <div id="student-qrcode" class="flex justify-center p-3 bg-white rounded-2xl border border-blue-200 w-fit mx-auto"></div>
       <button onclick="copyText('${profile.email}')" class="text-xs font-bold text-blue-700 bg-blue-50 px-4 py-2 rounded-xl inline-flex items-center gap-1.5">
@@ -1003,6 +1058,9 @@ async function handleStudentLogin() {
   const res = await callApi({ action: 'studentLogin', email, password });
 
   if (res.status === 'success') {
+    // Rekod telefon pelajar dan sembunyikan butang Penjaga pada telefon ini
+    markThisDeviceAsStudentPhone();
+
     updateGeofenceConfigFromResponse(res);
     if (Array.isArray(res.announcements)) {
       state.announcements = res.announcements;
@@ -1018,6 +1076,8 @@ async function handleStudentLogin() {
       leaves: res.leaves
     };
     state.studentProfileExpanded = false;
+    state.guardianChildData = null;
+    state.guardianPhone = '';
     sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
     showToast("Log masuk berjaya!");
     renderCurrentTab();
@@ -1059,6 +1119,8 @@ function logoutStudent() {
   state.studentData = null;
   state.studentProfileExpanded = false;
   sessionStorage.removeItem('easrama_student_data');
+  // Kekalkan sekatan telefon pelajar pada peranti ini
+  applyStudentDeviceGuardVisibility();
   switchTab('home');
 }
 
@@ -1136,13 +1198,31 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA (LAPISAN 1: GPS LUAR ASRAMA + LAPISAN 2: NO. IC/TEL & PIN 6-DIGIT PENJAGA)
+// 6. PORTAL PENJAGA:
+//    - KALI PERTAMA: ID DELIMa / Scan QR + Nama Penjaga Lengkap + No Phone Penjaga (Tanpa PIN)
+//      -> Skrin Semakan & Pengesahan Maklumat (Nama Penjaga, Nama Pelajar, Kelas & Dorm) sebelum login
+//    - KALI KEDUA: Masukkan No Phone Penjaga sahaja
+//    - PAPARAN PENJAGA: Nama Penjaga, Nama Anak, Kelas & Dorm
 // ==========================================
 function renderPenjaga(container) {
+  if (isStudentDeviceLocked()) {
+    container.innerHTML = `
+      <div class="ios-card p-5 text-center space-y-3 border border-rose-200 bg-rose-50/40">
+        <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+          <i data-lucide="smartphone-nfc" class="w-6 h-6"></i>
+        </div>
+        <h3 class="text-base font-extrabold text-rose-800">Akses Portal Penjaga Disekat</h3>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Peranti ini telah direkodkan sebagai <strong>Telefon Pelajar</strong>. Hanya telefon penjaga di luar kawasan asrama dibenarkan mengakses Portal Penjaga.
+        </p>
+      </div>
+    `;
+    return;
+  }
+
   const geo = state.guardianGeoStatus || {};
   const isGeoOn = state.branding.geofenceEnabled !== false;
 
-  // Kad Status Lokasi GPS Semasa (Sentiasa dipaparkan di atas Portal Penjaga)
   let geoBannerHtml = '';
   if (!isGeoOn) {
     geoBannerHtml = `
@@ -1185,48 +1265,72 @@ function renderPenjaga(container) {
     `;
   }
 
-  // Jika penjaga belum log masuk atau sesi PIN belum disahkan
-  if (!state.guardianChildData || !state.guardianPin) {
-    const preEmail = state.guardianPendingEmail || (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.email) || '';
+  // Jika Penjaga belum log masuk
+  if (!state.guardianChildData || !state.guardianPhone) {
+    const preEmail = state.guardianPendingEmail || '';
+    const preName = state.guardianPendingName || '';
+    const prePhone = state.guardianPendingPhone || '';
 
     container.innerHTML = `
       ${geoBannerHtml}
 
-      <div class="ios-card p-5 space-y-4 border border-blue-100">
-        <div class="text-center space-y-1">
-          <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center mx-auto">
-            <i data-lucide="shield-check" class="w-6 h-6"></i>
+      <!-- KALI KEDUA LOGIN: MASUKKAN NO PHONE PENJAGA SAHAJA -->
+      <div class="ios-card p-5 space-y-3.5 border border-blue-100">
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+            <i data-lucide="phone-call" class="w-5 h-5"></i>
           </div>
-          <h2 class="text-base font-extrabold text-blue-950">Pengesahan Penjaga / Ibu Bapa</h2>
+          <div>
+            <h2 class="text-base font-extrabold text-blue-950">Log Masuk Penjaga (Sudah Daftar)</h2>
+            <p class="text-xs text-slate-500">Masukkan No. Telefon Penjaga yang telah didaftarkan</p>
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          <div>
+            <label class="text-[11px] font-bold text-slate-700 block mb-1">No. Telefon Penjaga</label>
+            <input id="guardian-quick-phone" type="tel" inputmode="tel" value="${String(prePhone).replace(/"/g, '&quot;')}" onkeydown="if(event.key==='Enter') submitGuardianSecondLogin()" placeholder="Contoh: 0123456789" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-xs font-bold focus:outline-none focus:border-blue-600" />
+          </div>
+
+          <button id="btn-guardian-quick-login" onclick="submitGuardianSecondLogin()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
+            <i data-lucide="log-in" class="w-4 h-4"></i> Log Masuk Penjaga
+          </button>
+        </div>
+      </div>
+
+      <!-- PENDAFTARAN KALI PERTAMA PENJAGA (TANPA PIN) -->
+      <div class="ios-card p-5 space-y-3.5 border border-blue-100">
+        <div class="space-y-1">
+          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded-full">KALI PERTAMA</span>
+          <h3 class="text-base font-extrabold text-blue-950 pt-1">Pendaftaran Kali Pertama Penjaga</h3>
           <p class="text-xs text-slate-500 leading-relaxed">
-            Hanya penjaga di <strong>luar kawasan asrama</strong> dengan pengesahan rekod <strong>sPENDAFTARAN</strong> &amp; <strong>PIN 6-Digit Penjaga</strong> dibenarkan memohon balik kampung.
+            Imbas Kod QR anak atau masukkan ID DELIMa pelajar, Nama Penjaga lengkap dan No. Telefon Penjaga.
           </p>
         </div>
 
         <button onclick="startQrScanner()" class="w-full py-3 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-extrabold text-xs rounded-2xl flex items-center justify-center gap-2 active:scale-98 transition">
-          <i data-lucide="camera" class="w-4 h-4"></i>
-          Imbas Kod QR Anak (Isi ID DELIMa)
+          <i data-lucide="qr-code" class="w-4 h-4"></i>
+          Scan Barcode / Kod QR Pelajar
         </button>
 
-        <div class="space-y-2.5 pt-1">
+        <div class="space-y-2.5">
           <div>
-            <label class="text-[11px] font-bold text-slate-700 block mb-1">1) ID DELIMa Anak</label>
-            <input id="guardian-login-email" type="email" value="${String(preEmail).replace(/"/g, '&quot;')}" placeholder="m-xxxxxxx@moe-dl.edu.my" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
+            <label class="text-[11px] font-bold text-slate-700 block mb-1">ID DELIMa Pelajar</label>
+            <input id="guardian-reg-email" type="email" value="${String(preEmail).replace(/"/g, '&quot;')}" placeholder="m-xxxxxxx@moe-dl.edu.my" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
           </div>
 
           <div>
-            <label class="text-[11px] font-bold text-slate-700 block mb-1">2) No. IC / No. Telefon Penjaga (Daftar sPENDAFTARAN)</label>
-            <input id="guardian-login-credential" type="text" placeholder="Wajib bagi pendaftaran kali pertama" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
-            <p class="text-[10px] text-slate-400 mt-0.5">*Jika sudah menetapkan PIN 6-digit sebelum ini, boleh terus masukkan PIN di bawah.</p>
+            <label class="text-[11px] font-bold text-slate-700 block mb-1">Nama Penjaga Lengkap</label>
+            <input id="guardian-reg-name" type="text" value="${String(preName).replace(/"/g, '&quot;')}" placeholder="Nama penuh ibu / bapa / penjaga" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-medium uppercase focus:outline-none focus:border-blue-600" />
           </div>
 
           <div>
-            <label class="text-[11px] font-bold text-slate-700 block mb-1">3) PIN 6-Digit Rahsia Penjaga</label>
-            <input id="guardian-login-pin" type="password" maxlength="6" inputmode="numeric" onkeydown="if(event.key==='Enter') submitGuardianLogin()" placeholder="Masukkan / Cipta 6 digit PIN Penjaga" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-extrabold tracking-widest text-center focus:outline-none focus:border-blue-600" />
+            <label class="text-[11px] font-bold text-slate-700 block mb-1">No. Telefon Penjaga</label>
+            <input id="guardian-reg-phone" type="tel" inputmode="tel" value="${String(prePhone).replace(/"/g, '&quot;')}" onkeydown="if(event.key==='Enter') submitGuardianFirstRegisterPreview()" placeholder="Contoh: 0123456789" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-bold focus:outline-none focus:border-blue-600" />
           </div>
 
-          <button id="btn-guardian-verify" onclick="submitGuardianLogin()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
-            <i data-lucide="lock-open" class="w-4 h-4"></i> Sahkan Penjaga &amp; Buka Portal
+          <button id="btn-guardian-first-register" onclick="submitGuardianFirstRegisterPreview()" class="w-full py-3 bg-blue-800 hover:bg-blue-900 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-2 active:scale-98 transition">
+            <i data-lucide="user-check" class="w-4 h-4"></i> Semak &amp; Daftar Penjaga
           </button>
 
           <div id="guardian-link-loader" class="hidden"></div>
@@ -1236,7 +1340,11 @@ function renderPenjaga(container) {
     return;
   }
 
-  const { profile, leaves } = state.guardianChildData;
+  // Paparan Selepas Penjaga Log Masuk (Nama Penjaga, Nama Anak, Kelas & Dorm)
+  const { profile, leaves, guardianInfo } = state.guardianChildData;
+  const namaPenjagaDisplay = (guardianInfo && guardianInfo.namaPenjaga) || "PENJAGA BERDAFTAR";
+  const noTelPenjagaDisplay = (guardianInfo && guardianInfo.noTelefonPenjaga) || state.guardianPhone || "-";
+
   const elig = evaluateConsecutiveAdaEligibility(state.guardianChildData);
   const disp = typeof getStudentDisiplinInfo === 'function'
     ? getStudentDisiplinInfo(state.guardianChildData)
@@ -1351,17 +1459,36 @@ function renderPenjaga(container) {
 
     <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-start justify-between gap-2">
-        <div>
-          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">PENJAGA DISAHKAN</span>
-          <h2 class="text-base font-extrabold text-blue-950 mt-1">${profile.nama}</h2>
-          <p class="text-xs text-slate-500">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
-          <p class="text-[11px] text-slate-400 mt-0.5">${profile.email}</p>
+        <div class="min-w-0">
+          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">PORTAL PENJAGA</span>
+          <h2 class="text-base font-extrabold text-blue-950 mt-1.5">Penjaga: ${namaPenjagaDisplay}</h2>
+          <p class="text-[11px] text-slate-500">No. Telefon: ${noTelPenjagaDisplay}</p>
         </div>
         <div class="flex flex-col gap-1.5 items-end shrink-0">
-          <button onclick="unlinkGuardianChild()" class="text-[11px] font-bold text-rose-600 bg-rose-50 px-2.5 py-1.5 rounded-xl">Kunci / Tukar</button>
+          <button onclick="unlinkGuardianChild()" class="text-[11px] font-bold text-rose-600 bg-rose-50 px-2.5 py-1.5 rounded-xl">Keluar</button>
           <button onclick="refreshGuardianData()" class="text-[11px] font-bold text-blue-600 flex items-center gap-1">
             <i data-lucide="refresh-cw" class="w-3 h-3"></i> Kemas Kini
           </button>
+        </div>
+      </div>
+
+      <!-- PAPARAN MAKLUMAT ANAK: NAMA ANAK, KELAS & DORM -->
+      <div class="p-3 rounded-2xl bg-blue-50/70 border border-blue-200/80 space-y-1.5 text-xs">
+        <div class="flex justify-between gap-2">
+          <span class="text-slate-500">Nama Penjaga:</span>
+          <span class="font-extrabold text-blue-950 text-right">${namaPenjagaDisplay}</span>
+        </div>
+        <div class="flex justify-between gap-2">
+          <span class="text-slate-500">Nama Anak:</span>
+          <span class="font-extrabold text-blue-950 text-right">${profile.nama}</span>
+        </div>
+        <div class="flex justify-between gap-2">
+          <span class="text-slate-500">Kelas:</span>
+          <span class="font-extrabold text-blue-950 text-right">${profile.kelas}</span>
+        </div>
+        <div class="flex justify-between gap-2">
+          <span class="text-slate-500">Dorm:</span>
+          <span class="font-extrabold text-blue-950 text-right">${profile.dorm}</span>
         </div>
       </div>
 
@@ -1415,11 +1542,11 @@ function startQrScanner() {
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-extrabold text-blue-950">Imbas Kod QR Pelajar</h3>
+        <h3 class="text-base font-extrabold text-blue-950">Scan Kod QR / Barcode Pelajar</h3>
         <button onclick="closeModal()" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
       <div id="qr-reader" class="w-full rounded-2xl overflow-hidden bg-slate-900"></div>
-      <p class="text-[11px] text-slate-500 text-center">Halakan kamera ke Kod QR anak anda untuk mengisi ID DELIMa.</p>
+      <p class="text-[11px] text-slate-500 text-center">Halakan kamera ke Kod QR anak anda untuk mengisi ID DELIMa pelajar.</p>
     </div>
   `);
 
@@ -1440,7 +1567,7 @@ function startQrScanner() {
           state.guardianPendingEmail = foundEmail;
           closeModal();
           renderCurrentTab();
-          showToast("ID DELIMa anak diisi. Sila lengkapkan pengesahan Penjaga.");
+          showToast("ID DELIMa pelajar diisi. Lengkapkan Nama Penjaga & No. Telefon.");
         }
       }
     ).catch(() => {
@@ -1450,60 +1577,150 @@ function startQrScanner() {
   }, 200);
 }
 
-async function submitGuardianLogin() {
-  const email = (document.getElementById('guardian-login-email')?.value || '').trim().toLowerCase();
-  const guardianCredential = (document.getElementById('guardian-login-credential')?.value || '').trim();
-  const guardianPin = (document.getElementById('guardian-login-pin')?.value || '').trim();
+// Langkah 1 Pendaftaran Kali Pertama: Semak & Papar Modal Pengesahan Maklumat
+async function submitGuardianFirstRegisterPreview() {
+  const email = (document.getElementById('guardian-reg-email')?.value || '').trim().toLowerCase();
+  const guardianName = (document.getElementById('guardian-reg-name')?.value || '').trim();
+  const guardianPhone = (document.getElementById('guardian-reg-phone')?.value || '').trim();
 
   if (!email) {
-    showToast("Sila masukkan ID DELIMa anak.");
+    showToast("Sila masukkan ID DELIMa pelajar atau imbas Kod QR.");
     return;
   }
-  if (!/^\d{6}$/.test(guardianPin)) {
-    showToast("PIN Penjaga mestilah tepat 6 digit nombor.");
+  if (!guardianName || guardianName.length < 3) {
+    showToast("Sila masukkan Nama Penjaga lengkap.");
+    return;
+  }
+  if (!guardianPhone || guardianPhone.replace(/[^0-9]/g, '').length < 9) {
+    showToast("Sila masukkan No. Telefon Penjaga yang sah.");
     return;
   }
 
-  const btn = document.getElementById('btn-guardian-verify');
-  const loader = document.getElementById('guardian-link-loader');
+  state.guardianPendingEmail = email;
+  state.guardianPendingName = guardianName;
+  state.guardianPendingPhone = guardianPhone;
+
+  const btn = document.getElementById('btn-guardian-first-register');
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Mengesahkan Lokasi &amp; Penjaga...</span>`;
-  }
-  if (loader) {
-    loader.innerHTML = getLoadingCardHtml("Menyemak Lokasi GPS & Rekod Penjaga...", "Mengesahkan lokasi luar kawasan asrama serta PIN Penjaga.");
-    loader.classList.remove('hidden');
+    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menyemak Maklumat...</span>`;
   }
 
   const geo = await refreshGuardianGeofenceStatus(true);
   if (state.branding.geofenceEnabled !== false && !geo.allowed) {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = `<i data-lucide="lock-open" class="w-4 h-4"></i> Sahkan Penjaga &amp; Buka Portal`;
+      btn.innerHTML = `<i data-lucide="user-check" class="w-4 h-4"></i> Semak &amp; Daftar Penjaga`;
       lucide.createIcons();
     }
-    if (loader) loader.classList.add('hidden');
     renderCurrentTab();
-    showToast(geo.errorMsg || "Lokasi GPS berada di dalam kawasan asrama.");
+    showToast(geo.errorMsg || "Lokasi berada di dalam kawasan asrama.");
     return;
   }
 
   const res = await callApi({
-    action: 'guardianVerifyAndLogin',
+    action: 'guardianPreviewFirstRegister',
     email,
-    guardianCredential,
-    guardianPin,
+    guardianName,
+    guardianPhone,
+    userLat: geo.lat,
+    userLng: geo.lng
+  });
+
+  if (btn) {
+    btn.disabled = false;
+    btn.innerHTML = `<i data-lucide="user-check" class="w-4 h-4"></i> Semak &amp; Daftar Penjaga`;
+    lucide.createIcons();
+  }
+
+  if (res && res.status === 'success' && res.preview) {
+    const p = res.preview;
+    // Paparkan skrin pengesahan maklumat sebelum login (jika tidak tepat penjaga boleh batalkan)
+    openModal(`
+      <div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full">PENGESAHAN MAKLUMAT</span>
+          <button onclick="cancelGuardianFirstRegister()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+
+        <div>
+          <h3 class="text-base font-extrabold text-blue-950">Sahkan Maklumat Sebelum Log Masuk</h3>
+          <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">
+            Sila pastikan maklumat di bawah adalah tepat. Jika tidak tepat, tekan <strong>Batal Login</strong>.
+          </p>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200 space-y-2 text-xs">
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-500">Nama Penjaga:</span>
+            <span class="font-extrabold text-blue-950 text-right">${p.guardianName}</span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-500">No. Telefon:</span>
+            <span class="font-extrabold text-blue-950 text-right">${p.guardianPhone}</span>
+          </div>
+          <div class="border-t border-blue-200/70 my-1"></div>
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-500">Nama Pelajar:</span>
+            <span class="font-extrabold text-blue-950 text-right">${p.studentName}</span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-500">Kelas:</span>
+            <span class="font-extrabold text-blue-950 text-right">${p.kelas}</span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-500">Dorm:</span>
+            <span class="font-extrabold text-blue-950 text-right">${p.dorm}</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button onclick="cancelGuardianFirstRegister()" class="py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-extrabold">
+            Batal Login
+          </button>
+          <button id="btn-confirm-guardian-reg" onclick="confirmGuardianFirstRegisterSubmit('${p.email}', '${String(p.guardianName).replace(/'/g, "\\'")}', '${p.guardianPhone}')" class="py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-extrabold shadow">
+            Sahkan &amp; Log Masuk
+          </button>
+        </div>
+      </div>
+    `);
+  } else {
+    if (res && res.isStudentDevice) {
+      renderCurrentTab();
+    }
+    showToast(res?.message || "Maklumat pelajar tidak ditemui.");
+  }
+}
+
+function cancelGuardianFirstRegister() {
+  closeModal();
+  showToast("Log masuk penjaga dibatalkan. Sila semak semula maklumat anda.");
+}
+
+async function confirmGuardianFirstRegisterSubmit(email, guardianName, guardianPhone) {
+  const btn = document.getElementById('btn-confirm-guardian-reg');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${getSpinnerSvg("w-3.5 h-3.5 text-white")} <span>Mengesahkan...</span>`;
+  }
+
+  const geo = await refreshGuardianGeofenceStatus(true);
+  const res = await callApi({
+    action: 'guardianConfirmFirstRegister',
+    email,
+    guardianName,
+    guardianPhone,
     userLat: geo.lat,
     userLng: geo.lng
   });
 
   if (res && res.status === 'success') {
     updateGeofenceConfigFromResponse(res);
-    state.guardianPin = guardianPin;
-    state.guardianPendingEmail = email;
-    sessionStorage.setItem('easrama_guardian_pin', guardianPin);
+    state.guardianPhone = (res.guardianInfo && res.guardianInfo.noTelefonPenjaga) || guardianPhone;
+    sessionStorage.setItem('easrama_guardian_phone', state.guardianPhone);
 
     state.guardianChildData = {
+      guardianInfo: res.guardianInfo || { namaPenjaga: guardianName, noTelefonPenjaga: guardianPhone },
       profile: res.profile,
       attendance: res.attendance || [],
       rawAttendance: res.rawAttendance || [],
@@ -1512,16 +1729,77 @@ async function submitGuardianLogin() {
       leaves: res.leaves || []
     };
     localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
-    showToast(res.message || "Pengesahan Penjaga berjaya!");
+    closeModal();
     renderCurrentTab();
+    showToast(res.message || "Pendaftaran penjaga disahkan!");
+  } else {
+    closeModal();
+    renderCurrentTab();
+    showToast(res?.message || "Gagal mengesahkan pendaftaran penjaga.");
+  }
+}
+
+// Log Masuk Kali Kedua Penjaga: Masukkan No Telefon Penjaga Sahaja
+async function submitGuardianSecondLogin() {
+  const guardianPhone = (document.getElementById('guardian-quick-phone')?.value || '').trim();
+  if (!guardianPhone || guardianPhone.replace(/[^0-9]/g, '').length < 9) {
+    showToast("Sila masukkan No. Telefon Penjaga yang telah didaftarkan.");
+    return;
+  }
+
+  const btn = document.getElementById('btn-guardian-quick-login');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Mengesahkan...</span>`;
+  }
+
+  const geo = await refreshGuardianGeofenceStatus(true);
+  if (state.branding.geofenceEnabled !== false && !geo.allowed) {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `<i data-lucide="log-in" class="w-4 h-4"></i> Log Masuk Penjaga`;
+      lucide.createIcons();
+    }
+    renderCurrentTab();
+    showToast(geo.errorMsg || "Lokasi berada di dalam kawasan asrama.");
+    return;
+  }
+
+  const res = await callApi({
+    action: 'guardianPhoneLogin',
+    guardianPhone,
+    userLat: geo.lat,
+    userLng: geo.lng
+  });
+
+  if (res && res.status === 'success') {
+    updateGeofenceConfigFromResponse(res);
+    state.guardianPhone = (res.guardianInfo && res.guardianInfo.noTelefonPenjaga) || guardianPhone;
+    sessionStorage.setItem('easrama_guardian_phone', state.guardianPhone);
+
+    state.guardianChildData = {
+      guardianInfo: res.guardianInfo || { namaPenjaga: "PENJAGA BERDAFTAR", noTelefonPenjaga: state.guardianPhone },
+      profile: res.profile,
+      attendance: res.attendance || [],
+      rawAttendance: res.rawAttendance || [],
+      eligibility: res.eligibility || null,
+      disiplin: res.disiplin || null,
+      leaves: res.leaves || []
+    };
+    localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
+    renderCurrentTab();
+    showToast(res.message || "Log masuk penjaga berjaya!");
   } else {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = `<i data-lucide="lock-open" class="w-4 h-4"></i> Sahkan Penjaga &amp; Buka Portal`;
+      btn.innerHTML = `<i data-lucide="log-in" class="w-4 h-4"></i> Log Masuk Penjaga`;
       lucide.createIcons();
     }
-    if (loader) loader.classList.add('hidden');
-    showToast(res?.message || "Gagal mengesahkan Penjaga.");
+    if (res && res.status === 'not_registered') {
+      state.guardianPendingPhone = guardianPhone;
+      renderCurrentTab();
+    }
+    showToast(res?.message || "Gagal log masuk penjaga.");
   }
 }
 
@@ -1535,10 +1813,9 @@ async function refreshGuardianData() {
 
 function unlinkGuardianChild() {
   state.guardianChildData = null;
-  state.guardianPin = '';
-  state.guardianPendingEmail = '';
+  state.guardianPhone = '';
   state.guardianCheckingEligibility = false;
-  sessionStorage.removeItem('easrama_guardian_pin');
+  sessionStorage.removeItem('easrama_guardian_phone');
   localStorage.removeItem('easrama_guardian_data');
   switchTab('home');
 }
@@ -1638,7 +1915,7 @@ function openLeaveRequestModal() {
       <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-100 text-xs space-y-0.5">
         <p class="font-extrabold text-blue-950">${profile.nama}</p>
         <p class="text-slate-600">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
-        <p class="text-[10px] font-bold text-blue-700 pt-0.5">*Lokasi GPS &amp; PIN Penjaga disahkan</p>
+        <p class="text-[10px] font-bold text-blue-700 pt-0.5">*Lokasi GPS luar kawasan asrama disahkan</p>
       </div>
 
       ${activeLeaves.length > 0 ? `
@@ -1729,7 +2006,7 @@ async function submitLeaveRequest() {
     kelas: profile.kelas,
     tarikhKeluar,
     tarikhPulang,
-    guardianPin: state.guardianPin,
+    guardianPhone: state.guardianPhone,
     userLat: geo.lat,
     userLng: geo.lng
   });
@@ -1738,10 +2015,6 @@ async function submitLeaveRequest() {
     if (Array.isArray(res.leaves)) {
       state.guardianChildData.leaves = res.leaves;
       localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
-      if (state.studentData && state.studentData.profile && state.studentData.profile.email === profile.email) {
-        state.studentData.leaves = res.leaves;
-        sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
-      }
     }
     closeModal();
     renderCurrentTab();
@@ -1842,7 +2115,7 @@ async function submitEditLeave(rowNumber) {
     rowNumber: rowNumber,
     tarikhKeluar: tarikhKeluar,
     tarikhPulang: tarikhPulang,
-    guardianPin: state.guardianPin,
+    guardianPhone: state.guardianPhone,
     userLat: geo.lat,
     userLng: geo.lng
   });
@@ -1851,10 +2124,6 @@ async function submitEditLeave(rowNumber) {
     if (Array.isArray(res.leaves)) {
       state.guardianChildData.leaves = res.leaves;
       localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
-      if (state.studentData && state.studentData.profile && state.studentData.profile.email === profile.email) {
-        state.studentData.leaves = res.leaves;
-        sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
-      }
     }
     closeModal();
     renderCurrentTab();
@@ -1906,7 +2175,7 @@ async function executeDeleteLeave(rowNumber) {
     action: 'deleteLeave',
     email: profile.email,
     rowNumber: rowNumber,
-    guardianPin: state.guardianPin,
+    guardianPhone: state.guardianPhone,
     userLat: geo.lat,
     userLng: geo.lng
   });
@@ -1915,10 +2184,6 @@ async function executeDeleteLeave(rowNumber) {
     if (Array.isArray(res.leaves)) {
       state.guardianChildData.leaves = res.leaves;
       localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
-      if (state.studentData && state.studentData.profile && state.studentData.profile.email === profile.email) {
-        state.studentData.leaves = res.leaves;
-        sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
-      }
     }
     closeModal();
     renderCurrentTab();
@@ -1936,7 +2201,7 @@ async function executeDeleteLeave(rowNumber) {
 // 7. TAB ANALITIK
 // ==========================================
 function renderAnalitik(container) {
-  const activeRecord = state.studentData || state.guardianChildData;
+  const activeRecord = state.studentData || (!isStudentDeviceLocked() ? state.guardianChildData : null);
   if (!activeRecord) {
     container.innerHTML = `
       <div class="ios-card p-5 text-center space-y-3 border border-blue-100">
@@ -1945,11 +2210,13 @@ function renderAnalitik(container) {
         </div>
         <h3 class="text-base font-extrabold text-blue-950">Analitik Kehadiran Terkawal</h3>
         <p class="text-xs text-slate-500 leading-relaxed">
-          Demi keselamatan privasi pelajar, analitik kehadiran pagi & malam hanya dipaparkan selepas pelajar log masuk atau penjaga mengesahkan PIN Penjaga.
+          Demi keselamatan privasi pelajar, analitik kehadiran pagi & malam hanya dipaparkan selepas pelajar atau penjaga log masuk.
         </p>
         <div class="flex gap-2 justify-center pt-1">
           <button onclick="switchTab('pelajar')" class="bg-blue-600 text-white text-xs font-bold px-4 py-2 rounded-xl">Log Masuk Pelajar</button>
-          <button onclick="switchTab('penjaga')" class="bg-blue-800 text-white text-xs font-bold px-4 py-2 rounded-xl">Portal Penjaga</button>
+          ${!isStudentDeviceLocked() ? `
+            <button onclick="switchTab('penjaga')" class="bg-blue-800 text-white text-xs font-bold px-4 py-2 rounded-xl">Portal Penjaga</button>
+          ` : ''}
         </div>
       </div>
     `;
@@ -2038,7 +2305,7 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN (TERMASUK TETAPAN GEOFENCE ASRAMA & RESET PIN PENJAGA)
+// 8. PANEL ADMIN / WARDEN
 // ==========================================
 function setAdminSection(sectionName) {
   state.adminSection = sectionName;
@@ -2103,15 +2370,15 @@ async function saveAdminGeofenceSettings(forceToggleBool) {
   }
 }
 
-async function executeAdminResetGuardianPin() {
+async function executeAdminResetGuardianRecord() {
   const email = (document.getElementById('admin-reset-guardian-email')?.value || '').trim().toLowerCase();
   if (!email) {
     showToast("Sila masukkan ID DELIMa pelajar.");
     return;
   }
-  showToast("Menetapkan semula PIN Penjaga...");
+  showToast("Menetapkan semula rekod penjaga...");
   const res = await callApi({
-    action: 'adminResetGuardianPin',
+    action: 'adminResetGuardianRecord',
     adminPass: state.adminPass,
     email
   });
@@ -2120,7 +2387,7 @@ async function executeAdminResetGuardianPin() {
     if (inp) inp.value = '';
     showToast(res.message);
   } else {
-    showToast(res?.message || "Gagal set semula PIN Penjaga.");
+    showToast(res?.message || "Gagal set semula rekod penjaga.");
   }
 }
 
@@ -2330,7 +2597,7 @@ function renderAdmin(container) {
       : `<p class="text-xs text-slate-400 text-center py-4">Modul disiplin sedang dimuatkan...</p>`;
   } else if (activeSec === 'SETTINGS') {
     sectionHtml = `
-      <!-- SEKATAN LOKASI GPS KAWASAN ASRAMA (GEOFENCING) -->
+      <!-- SEKATAN LOKASI GPS KAWASAN ASRAMA -->
       <div class="ios-card p-4 space-y-3 border border-blue-100">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -2390,14 +2657,14 @@ function renderAdmin(container) {
         </div>
       </div>
 
-      <!-- SET SEMULA PIN 6-DIGIT PENJAGA -->
+      <!-- RESET REKOD PENJAGA -->
       <div class="ios-card p-4 space-y-2.5 border border-blue-100">
-        <h3 class="text-base font-extrabold text-blue-950">Set Semula PIN 6-Digit Penjaga</h3>
-        <p class="text-[10px] text-slate-400">Gunakan jika ibu bapa terlupa PIN Penjaga yang telah didaftarkan</p>
+        <h3 class="text-base font-extrabold text-blue-950">Set Semula Pendaftaran Penjaga</h3>
+        <p class="text-[10px] text-slate-400">Kosongkan nama &amp; no. telefon penjaga jika penjaga perlu daftar semula</p>
         <div class="flex gap-2">
           <input id="admin-reset-guardian-email" type="email" placeholder="ID DELIMa pelajar (m-xxxx@moe-dl.edu.my)" class="flex-1 px-3 py-2 rounded-xl border border-blue-200 text-xs" />
-          <button onclick="executeAdminResetGuardianPin()" class="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold rounded-xl shrink-0">
-            Reset PIN
+          <button onclick="executeAdminResetGuardianRecord()" class="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold rounded-xl shrink-0">
+            Reset Penjaga
           </button>
         </div>
       </div>
@@ -2887,8 +3154,9 @@ async function updateLeaveStatus(rowNumber, newStatus) {
   }
 }
 
-// Mulakan Aplikasi, Kemas Kini Status Butang Pasang & Selaraskan Data
+// Mulakan Aplikasi, Semak Kawalan Telefon Pelajar & Selaraskan Data
 updateInstallButtonVisibility();
+applyStudentDeviceGuardVisibility();
 applyBrandingToHeader();
 fetchRemoteBranding();
 syncGuardianDataSilent();
