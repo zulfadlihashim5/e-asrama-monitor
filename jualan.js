@@ -1,6 +1,6 @@
 // ============================================================
 // MODUL BERASINGAN: JUALAN PERALATAN ASRAMA (sJUAL & sORDER)
-// Fail: jualan.js (Aliran Status: MENUNGGU BAYARAN -> SEMAKAN BAYARAN -> ORDER DIPROSES -> SELESAI)
+// Fail: jualan.js (User Edit/Delete Menunggu Bayaran + Auto-Hide Selesai 5 Hari)
 // ============================================================
 
 const DEFAULT_JUALAN_PAGE_TITLE = "Jualan Peralatan Asrama";
@@ -224,7 +224,7 @@ function setJualanSubView(viewName) {
 }
 
 // ============================================================
-// LOG MASUK ADMIN JUALAN (SELEPAS LOGIN, PAPARAN USER DI-HIDE)
+// LOG MASUK ADMIN JUALAN
 // ============================================================
 function openJualanAdminLoginModal() {
   openModal(`
@@ -515,7 +515,7 @@ async function submitAdminSaveJualanHeader() {
 }
 
 // ============================================================
-// TAMBAH / EDIT PRODUK ADMIN (SKU UNIK, SCAN BARCODE & GAMBAR)
+// TAMBAH / EDIT PRODUK ADMIN (GAMBAR DISIMPAN DI sJUAL KOLUM GAMBAR)
 // ============================================================
 function openAdminEditJualItemModal(rowNumber) {
   ensureJualanState();
@@ -622,7 +622,7 @@ function openAdminAddJualItemModal(prefillBarcode, editItemObj) {
         </div>
 
         <div>
-          <label class="text-[11px] font-bold text-slate-700 block mb-1">GAMBAR PRODUK (Dari Fail Phone / Galeri)</label>
+          <label class="text-[11px] font-bold text-slate-700 block mb-1">GAMBAR PRODUK (Disimpan dalam Sheet sJUAL)</label>
           <div class="flex items-center gap-2.5 bg-blue-50/50 p-2.5 rounded-2xl border border-blue-100">
             <div id="jual-img-preview-box" class="w-14 h-14 rounded-xl bg-white border border-blue-200 flex items-center justify-center overflow-hidden shrink-0">
               ${activeData && activeData.gambar
@@ -1128,7 +1128,7 @@ function openJualanCheckoutModal() {
         </div>
         <h3 class="text-base font-extrabold text-blue-950">Sahkan Identiti Pelajar</h3>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Untuk mengisi <strong>NAMA</strong>, <strong>DORM</strong>, dan <strong>KELAS</strong> secara automatik, sila log masuk melalui <strong>Portal Pelajar</strong> atau pautkan akaun anak di <strong>Portal Penjaga</strong> terlebih dahulu.
+          Untuk mengisi <strong>NAMA</strong>, <strong>DORM</strong>, dan <strong>KELAS</strong> secara automatik, sila log masuk melalui <strong>Portal Pelajar</strong> atau <strong>Portal Penjaga</strong> terlebih dahulu.
         </p>
         <div class="grid grid-cols-2 gap-2 pt-1">
           <button onclick="closeModal(); switchTab('pelajar');" class="py-2.5 bg-blue-600 text-white rounded-xl text-xs font-extrabold">Portal Pelajar</button>
@@ -1235,7 +1235,7 @@ function openTngPaymentQrModal(orderNo, totalAmountFormatted, buyerInfoText) {
       <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-left space-y-2">
         <label class="text-[11px] font-extrabold text-blue-950 block">Muat Naik Resit Bayaran TnG:</label>
         <p class="text-[10px] text-slate-500 leading-snug">
-          *Sebelum muat naik resit, anda masih boleh mengedit kuantiti di <strong>Pesanan Saya</strong>. Selepas resit dihantar, status bertukar kepada <strong>SEMAKAN BAYARAN</strong> dan pesanan dikunci.
+          *Sebelum muat naik resit, anda masih boleh mengedit atau memadam pesanan di <strong>Pesanan Saya</strong>. Selepas resit dihantar, status bertukar kepada <strong>SEMAKAN BAYARAN</strong>.
         </p>
         <input id="user-tng-receipt-file" type="file" accept="image/*" onchange="handleUserReceiptFileSelect(this)" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-600 file:text-white" />
         <div id="user-receipt-preview-wrap" class="hidden"></div>
@@ -1446,8 +1446,26 @@ async function submitJualanOrder() {
 }
 
 // ============================================================
-// USER LIHAT DETAIL & EDIT ITEM (DIBENARKAN SEBELUM UPLOAD RESIT)
+// USER LIHAT DETAIL, EDIT & DELETE ITEM YANG MASIH 'MENUNGGU BAYARAN'
 // ============================================================
+function confirmUserDeleteOrderItem(rowNumber, orderNo, itemName) {
+  openModal(`
+    <div class="text-center space-y-3">
+      <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+        <i data-lucide="trash-2" class="w-6 h-6"></i>
+      </div>
+      <h3 class="text-base font-extrabold text-blue-950">Padam Item Pesanan?</h3>
+      <p class="text-xs text-slate-600 leading-relaxed">
+        Adakah anda pasti mahu memadam <strong>${itemName}</strong> daripada pesanan <strong>${orderNo}</strong>? Baki stok akan dipulangkan ke katalog.
+      </p>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button onclick="closeModal()" class="py-2.5 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold">Batal</button>
+        <button id="btn-cancel-user-order" onclick="submitUserOrderItemUpdate(${rowNumber}, 0)" class="py-2.5 bg-rose-600 text-white rounded-xl text-xs font-extrabold">Ya, Padam</button>
+      </div>
+    </div>
+  `);
+}
+
 function openUserEditOrderItemModal(rowNumber) {
   ensureJualanState();
   const target = (state.userJualanOrders || []).find(o => Number(o.rowNumber) === Number(rowNumber));
@@ -1462,7 +1480,6 @@ function openUserEditOrderItemModal(rowNumber) {
   const isOrderProcessing = stUpper === 'ORDER DIPROSES';
   const isDone = stUpper === 'SELESAI';
 
-  // Kira jumlah keseluruhan bagi ORDER NO yang sama untuk rujukan bayaran TnG
   const sameOrderRows = (state.userJualanOrders || []).filter(x => x.orderNo === target.orderNo);
   const orderGroupTotal = sameOrderRows.reduce((acc, x) => acc + (Number(x.harga || 0) * Number(x.qty || 0)), 0);
 
@@ -1509,15 +1526,15 @@ function openUserEditOrderItemModal(rowNumber) {
             value="${target.qty}"
             class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-extrabold text-blue-950 focus:outline-none focus:border-blue-600"
           />
-          <p class="text-[10px] text-slate-400">*Anda boleh mengubah kuantiti sebelum resit bayaran dimuat naik.</p>
+          <p class="text-[10px] text-slate-400">*Anda boleh mengedit kuantiti atau memadam item sebelum resit bayaran dimuat naik.</p>
         </div>
 
         <div class="grid grid-cols-2 gap-2 pt-1">
           <button id="btn-cancel-user-order" onclick="submitUserOrderItemUpdate(${target.rowNumber}, 0)" class="py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-extrabold rounded-xl">
-            Batalkan Item
+            Padam Item
           </button>
           <button id="btn-save-user-order" onclick="submitUserOrderItemUpdate(${target.rowNumber}, null)" class="py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold rounded-xl shadow">
-            Simpan Perubahan
+            Simpan Edit
           </button>
         </div>
       ` : isOrderProcessing ? `
@@ -1531,8 +1548,9 @@ function openUserEditOrderItemModal(rowNumber) {
           <i data-lucide="package-check" class="w-4 h-4"></i> Sahkan Pesanan Diterima (Selesai)
         </button>
       ` : isDone ? `
-        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
-          Pesanan ini telah <strong>SELESAI</strong> pada ${target.tarikhSelesai || '-'}. Terima kasih!
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-0.5">
+          <p>Pesanan ini telah <strong>SELESAI</strong> pada ${target.tarikhSelesai || '-'}.</p>
+          ${target.daysRemaining !== null ? `<p class="text-[10px] text-emerald-700">Akan disembunyikan secara automatik dalam ${target.daysRemaining} hari.</p>` : ''}
         </div>
       ` : `
         <div class="p-3 rounded-xl bg-purple-50 border border-purple-200 text-xs text-purple-900 space-y-1">
@@ -1559,7 +1577,7 @@ async function submitUserOrderItemUpdate(rowNumber, forcedQty) {
     const inp = document.getElementById('user-edit-order-qty');
     newQty = parseInt(inp ? inp.value : '1', 10);
     if (isNaN(newQty) || newQty < 1) {
-      showToast("Masukkan kuantiti sekurang-kurangnya 1 (atau tekan Batalkan Item).");
+      showToast("Masukkan kuantiti sekurang-kurangnya 1 (atau tekan Padam Item).");
       return;
     }
   }
@@ -1568,9 +1586,12 @@ async function submitUserOrderItemUpdate(rowNumber, forcedQty) {
   const btnCancel = document.getElementById('btn-cancel-user-order');
   if (btnSave) {
     btnSave.disabled = true;
-    btnSave.innerHTML = `${getSpinnerSvg("w-3.5 h-3.5 text-white")} <span>Menyimpan...</span>`;
+    btnSave.innerHTML = `${getSpinnerSvg("w-3.5 h-3.5 text-white")} <span>Memproses...</span>`;
   }
-  if (btnCancel) btnCancel.disabled = true;
+  if (btnCancel) {
+    btnCancel.disabled = true;
+    btnCancel.innerHTML = `${getSpinnerSvg("w-3.5 h-3.5 text-rose-600")} <span>Memadam...</span>`;
+  }
 
   const res = await callApi({
     action: 'userUpdateOrderItem',
@@ -1594,17 +1615,18 @@ async function submitUserOrderItemUpdate(rowNumber, forcedQty) {
   } else {
     if (btnSave) {
       btnSave.disabled = false;
-      btnSave.textContent = "Simpan Perubahan";
+      btnSave.textContent = "Simpan Edit";
     }
-    if (btnCancel) btnCancel.disabled = false;
+    if (btnCancel) {
+      btnCancel.disabled = false;
+      btnCancel.textContent = "Padam Item";
+    }
     showToast(res?.message || "Gagal mengemas kini pesanan.");
   }
 }
 
 // ============================================================
-// PAPARAN UTAMA TAB JUALAN:
-// 1. ADMIN JUALAN LOGIN -> PAPARAN ADMIN EKSKLUSIF (USER VIEW HIDE)
-// 2. USER BIASA -> KATALOG GRID 2 KOLUM + TROLI + PESANAN SAYA
+// PAPARAN UTAMA TAB JUALAN
 // ============================================================
 function renderJualan(container) {
   ensureJualanState();
@@ -1615,9 +1637,6 @@ function renderJualan(container) {
   const pageTitle = state.jualanHeader.title || DEFAULT_JUALAN_PAGE_TITLE;
   const pageSubtitle = state.jualanHeader.subtitle || DEFAULT_JUALAN_PAGE_SUBTITLE;
 
-  // ==========================================================
-  // MOD ADMIN JUALAN (PAPARAN USER DISEMBUNYIKAN SEPENUHNYA)
-  // ==========================================================
   if (isJualanAdmin) {
     const lowStockCount = items.filter(i => Number(i.qty || 0) < 5).length;
     const totalSalesRevenue = orders.reduce((acc, o) => acc + (Number(o.harga || 0) * Number(o.qty || 0)), 0);
@@ -1691,7 +1710,6 @@ function renderJualan(container) {
         </div>
       </div>
 
-      <!-- DATABASE PRODUK sJUAL -->
       <div class="ios-card p-4 space-y-3 border border-blue-200 bg-white">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -1700,7 +1718,7 @@ function renderJualan(container) {
             </div>
             <div>
               <h3 class="text-base font-extrabold text-blue-950">Database Produk (sJUAL)</h3>
-              <p class="text-[10px] text-slate-400">Edit maklumat produk, SKU &amp; tarikh kemaskini stok</p>
+              <p class="text-[10px] text-slate-400">Gambar &amp; maklumat disimpan terus dalam Sheet sJUAL</p>
             </div>
           </div>
           <button onclick="openAdminAddJualItemModal('', null)" class="text-[11px] font-extrabold bg-blue-600 text-white px-3 py-1.5 rounded-xl shadow-2xs flex items-center gap-1 active:scale-95 transition shrink-0">
@@ -1755,12 +1773,11 @@ function renderJualan(container) {
         `}
       </div>
 
-      <!-- DATABASE PESANAN sORDER (SEMAKAN BAYARAN -> ORDER DIPROSES -> SELESAI) -->
       <div class="ios-card p-4 space-y-2.5 border border-blue-100">
         <div class="flex items-center justify-between gap-2">
           <div>
             <h3 class="text-base font-extrabold text-blue-950">Database Pesanan (sORDER)</h3>
-            <p class="text-[10px] text-slate-400">Semakan Bayaran → Order Diproses → Selesai (auto-padam 14 hari)</p>
+            <p class="text-[10px] text-slate-400">Status SELESAI disembunyikan automatik selepas 5 hari</p>
           </div>
           <span class="text-[10px] font-extrabold bg-blue-50 text-blue-700 px-2.5 py-0.5 rounded-full shrink-0">
             ${orders.length} Rekod
@@ -1811,7 +1828,7 @@ function renderJualan(container) {
               <div class="text-[10px] text-slate-500 bg-white p-2 rounded-xl border border-slate-100 space-y-0.5">
                 <p><strong>Tarikh Tempah:</strong> ${o.tarikhTempah || '-'}</p>
                 ${stUpper === 'SELESAI' ? `
-                  <p class="text-emerald-700"><strong>Tarikh Selesai:</strong> ${o.tarikhSelesai || '-'} ${o.daysRemaining !== null ? `(Auto-padam dalam ${o.daysRemaining} hari)` : ''}</p>
+                  <p class="text-emerald-700"><strong>Tarikh Selesai:</strong> ${o.tarikhSelesai || '-'} ${o.daysRemaining !== null ? `(Auto-hide dalam ${o.daysRemaining} hari)` : ''}</p>
                 ` : ''}
                 ${o.jejakPergerakan ? `<p class="text-[9px] text-slate-400">Jejak: ${o.jejakPergerakan}</p>` : ''}
               </div>
@@ -1850,7 +1867,7 @@ function renderJualan(container) {
   }
 
   // ==========================================================
-  // MOD PENGGUNA BIASA (KATALOG GRID 2 KOLUM + TROLI + PESANAN SAYA)
+  // MOD PENGGUNA BIASA
   // ==========================================================
   const cart = state.jualanCart || {};
   const activeCat = state.jualanCategoryFilter || 'SEMUA';
@@ -1972,7 +1989,7 @@ function renderJualan(container) {
       <div class="flex items-center justify-between gap-2">
         <div>
           <h3 class="text-base font-extrabold text-blue-950">Pesanan Saya (sORDER)</h3>
-          <p class="text-[10px] text-slate-400">Edit kuantiti sebelum upload resit, dan sahkan terima selepas barang sampai</p>
+          <p class="text-[10px] text-slate-400">Menunggu Bayaran boleh edit &amp; padam • Selesai auto-hide 5 hari</p>
         </div>
         <button onclick="fetchUserJualanOrders()" class="text-[11px] font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg flex items-center gap-1">
           <i data-lucide="refresh-cw" class="w-3 h-3"></i>
@@ -1999,8 +2016,13 @@ function renderJualan(container) {
           ${userOrders.map(o => {
             const stUpper = String(o.status || 'MENUNGGU BAYARAN').toUpperCase();
             const badge = getOrderStatusBadgeInfo(stUpper);
-            const canEdit = !o.resitBayaran && stUpper === 'MENUNGGU BAYARAN';
+            const canEditOrDelete = !o.resitBayaran && stUpper === 'MENUNGGU BAYARAN';
             const isProcessing = stUpper === 'ORDER DIPROSES';
+            const isDone = stUpper === 'SELESAI';
+
+            const sameOrderRows = userOrders.filter(x => x.orderNo === o.orderNo);
+            const orderGroupTotal = sameOrderRows.reduce((acc, x) => acc + (Number(x.harga || 0) * Number(x.qty || 0)), 0);
+
             return `
               <div class="p-3 rounded-2xl ${badge.cardCls} text-xs space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
@@ -2015,8 +2037,25 @@ function renderJualan(container) {
                   <span class="font-extrabold text-blue-700">${formatRM(o.harga * o.qty)}</span>
                 </div>
                 <p class="text-[10px] text-slate-400">Tarikh Tempah: ${o.tarikhTempah || '-'}</p>
+                ${isDone && o.daysRemaining !== null ? `
+                  <p class="text-[10px] text-emerald-700 font-semibold">Auto-hide dalam ${o.daysRemaining} hari</p>
+                ` : ''}
 
-                ${isProcessing ? `
+                ${canEditOrDelete ? `
+                  <div class="space-y-1.5 pt-1">
+                    <button onclick="openTngPaymentQrModal('${o.orderNo}', '${formatRM(orderGroupTotal)}', '${String(o.nama).replace(/'/g, "\\'")} (${o.kelas} • ${o.dorm})')" class="w-full py-1.5 px-2 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1 transition">
+                      <i data-lucide="qr-code" class="w-3.5 h-3.5"></i> QR TnG &amp; Upload Resit
+                    </button>
+                    <div class="grid grid-cols-2 gap-1.5">
+                      <button onclick="openUserEditOrderItemModal(${o.rowNumber})" class="py-1.5 px-2 bg-white hover:bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1 transition">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                      </button>
+                      <button onclick="confirmUserDeleteOrderItem(${o.rowNumber}, '${o.orderNo}', '${String(o.item).replace(/'/g, "\\'")}')" class="py-1.5 px-2 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1 transition">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+                      </button>
+                    </div>
+                  </div>
+                ` : isProcessing ? `
                   <div class="grid grid-cols-2 gap-1.5 pt-1">
                     <button onclick="confirmUserOrderReceived('${o.orderNo}')" class="py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1">
                       <i data-lucide="package-check" class="w-3.5 h-3.5"></i> Terima Order
@@ -2026,9 +2065,8 @@ function renderJualan(container) {
                     </button>
                   </div>
                 ` : `
-                  <button onclick="openUserEditOrderItemModal(${o.rowNumber})" class="w-full py-1.5 ${canEdit ? 'bg-blue-600 hover:bg-blue-700 text-white' : 'bg-white border border-slate-200 text-slate-700'} text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1 transition">
-                    <i data-lucide="${canEdit ? 'qr-code' : 'eye'}" class="w-3.5 h-3.5"></i>
-                    ${canEdit ? 'QR TnG, Upload Resit & Edit' : 'Lihat Detail Pesanan'}
+                  <button onclick="openUserEditOrderItemModal(${o.rowNumber})" class="w-full py-1.5 bg-white border border-slate-200 text-slate-700 text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1 transition">
+                    <i data-lucide="eye" class="w-3.5 h-3.5"></i> Lihat Detail Pesanan
                   </button>
                 `}
               </div>
