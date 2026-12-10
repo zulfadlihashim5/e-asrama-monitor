@@ -91,13 +91,27 @@ let state = {
     title: DEFAULT_SYSTEM_TITLE,
     logoBase64: '',
     requiredDays: 3,
-    leaveEnabled: true
+    leaveEnabled: true,
+    geofenceEnabled: true,
+    asramaLat: 5.0168,
+    asramaLng: 100.5356,
+    asramaRadiusM: 400
   },
   announcements: JSON.parse(localStorage.getItem('easrama_announcements')) || [],
   pendingLogoBase64: null,
   studentData: JSON.parse(sessionStorage.getItem('easrama_student_data')) || null,
   studentProfileExpanded: false,
   guardianChildData: JSON.parse(localStorage.getItem('easrama_guardian_data')) || null,
+  guardianPin: sessionStorage.getItem('easrama_guardian_pin') || '',
+  guardianPendingEmail: '',
+  guardianGeoStatus: {
+    checked: false,
+    allowed: false,
+    distanceM: null,
+    lat: null,
+    lng: null,
+    errorMsg: ''
+  },
   guardianCheckingEligibility: false,
   adminPass: sessionStorage.getItem('easrama_admin_pass') || null,
   adminLeaves: JSON.parse(sessionStorage.getItem('easrama_admin_leaves')) || [],
@@ -181,25 +195,115 @@ function applyBrandingToHeader() {
   }
 }
 
+function updateGeofenceConfigFromResponse(res) {
+  if (!res) return;
+  if (res.requiredDays) state.branding.requiredDays = res.requiredDays;
+  if (res.leaveEnabled !== undefined) state.branding.leaveEnabled = Boolean(res.leaveEnabled);
+  if (res.geofenceEnabled !== undefined) state.branding.geofenceEnabled = Boolean(res.geofenceEnabled);
+  if (res.asramaLat !== undefined) state.branding.asramaLat = Number(res.asramaLat);
+  if (res.asramaLng !== undefined) state.branding.asramaLng = Number(res.asramaLng);
+  if (res.asramaRadiusM !== undefined) state.branding.asramaRadiusM = Number(res.asramaRadiusM);
+  localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+}
+
 async function fetchRemoteBranding() {
   try {
     const res = await callApi({ action: 'getBranding' });
     if (res && res.status === 'success') {
-      state.branding = {
-        title: res.title || DEFAULT_SYSTEM_TITLE,
-        logoBase64: res.logoBase64 || '',
-        requiredDays: res.requiredDays || 3,
-        leaveEnabled: res.leaveEnabled !== undefined ? Boolean(res.leaveEnabled) : true
-      };
+      state.branding.title = res.title || DEFAULT_SYSTEM_TITLE;
+      state.branding.logoBase64 = res.logoBase64 || '';
+      updateGeofenceConfigFromResponse(res);
       if (Array.isArray(res.announcements)) {
         state.announcements = res.announcements;
         localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
       }
-      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
       applyBrandingToHeader();
       renderCurrentTab();
     }
   } catch (e) {}
+}
+
+// ============================================================
+// SEMAKAN GPS LOKASI PERANTI (PAGAR KAWASAN ASRAMA)
+// ============================================================
+function computeClientHaversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
+}
+
+function getDeviceGpsPosition() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject(new Error("Pelayar peranti ini tidak menyokong GPS lokasi."));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (err) => {
+        if (err && err.code === 1) {
+          reject(new Error("Kebenaran lokasi GPS ditolak. Sila aktifkan Location pada tetapan pelayar/telefon."));
+        } else {
+          reject(new Error("Gagal mendapatkan isyarat GPS. Pastikan GPS telefon dihidupkan."));
+        }
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 }
+    );
+  });
+}
+
+async function refreshGuardianGeofenceStatus(silent) {
+  if (state.branding.geofenceEnabled === false) {
+    state.guardianGeoStatus = {
+      checked: true,
+      allowed: true,
+      distanceM: null,
+      lat: null,
+      lng: null,
+      errorMsg: ''
+    };
+    if (!silent && state.currentTab === 'penjaga') renderCurrentTab();
+    return state.guardianGeoStatus;
+  }
+
+  try {
+    const coords = await getDeviceGpsPosition();
+    const asramaLat = Number(state.branding.asramaLat || 5.0168);
+    const asramaLng = Number(state.branding.asramaLng || 100.5356);
+    const radiusM = Number(state.branding.asramaRadiusM || 400);
+    const distM = computeClientHaversineMeters(coords.lat, coords.lng, asramaLat, asramaLng);
+    const isOutside = distM > radiusM;
+
+    state.guardianGeoStatus = {
+      checked: true,
+      allowed: isOutside,
+      distanceM: distM,
+      lat: coords.lat,
+      lng: coords.lng,
+      errorMsg: isOutside
+        ? ''
+        : `Anda dikesan berada di dalam kawasan asrama (${distM}m dari asrama, had sekatan ${radiusM}m).`
+    };
+  } catch (e) {
+    state.guardianGeoStatus = {
+      checked: true,
+      allowed: false,
+      distanceM: null,
+      lat: null,
+      lng: null,
+      errorMsg: e.message || "Gagal mengesahkan lokasi GPS."
+    };
+  }
+
+  if (!silent && state.currentTab === 'penjaga') renderCurrentTab();
+  return state.guardianGeoStatus;
 }
 
 async function syncGuardianDataSilent() {
@@ -208,17 +312,11 @@ async function syncGuardianDataSilent() {
     const res = await callApi({ action: 'guardianAccess', email: state.guardianChildData.profile.email });
     state.guardianCheckingEligibility = false;
     if (res && res.status === 'success') {
-      if (res.eligibility && res.eligibility.requiredDays) {
-        state.branding.requiredDays = res.eligibility.requiredDays;
-      }
-      if (res.leaveEnabled !== undefined) {
-        state.branding.leaveEnabled = Boolean(res.leaveEnabled);
-      }
+      updateGeofenceConfigFromResponse(res);
       if (Array.isArray(res.announcements)) {
         state.announcements = res.announcements;
         localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
       }
-      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
 
       state.guardianChildData = {
         profile: res.profile,
@@ -229,6 +327,7 @@ async function syncGuardianDataSilent() {
         leaves: res.leaves
       };
       localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
+      await refreshGuardianGeofenceStatus(true);
       if (state.currentTab === 'penjaga' || state.currentTab === 'home') renderCurrentTab();
     }
   } catch (e) {
@@ -243,13 +342,11 @@ async function syncAdminLeavesSilent() {
     if (res && res.status === 'success') {
       state.adminLeaves = res.leaves || [];
       sessionStorage.setItem('easrama_admin_leaves', JSON.stringify(state.adminLeaves));
-      if (res.requiredDays) state.branding.requiredDays = res.requiredDays;
-      if (res.leaveEnabled !== undefined) state.branding.leaveEnabled = Boolean(res.leaveEnabled);
+      updateGeofenceConfigFromResponse(res);
       if (Array.isArray(res.announcements)) {
         state.announcements = res.announcements;
         localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
       }
-      localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
       if (state.currentTab === 'admin' || state.currentTab === 'home') renderCurrentTab();
     }
   } catch (e) {}
@@ -464,8 +561,9 @@ function switchTab(tab) {
   };
   document.getElementById('header-role-badge').textContent = badges[tab] || 'e-Asrama';
 
-  if (tab === 'penjaga' && state.guardianChildData) {
-    syncGuardianDataSilent();
+  if (tab === 'penjaga') {
+    refreshGuardianGeofenceStatus(false);
+    if (state.guardianChildData) syncGuardianDataSilent();
   } else if (tab === 'admin' && state.adminPass) {
     syncAdminLeavesSilent();
   } else if (tab === 'home') {
@@ -605,7 +703,7 @@ function renderHome(container) {
             Log Masuk Pelajar
           </button>
           <button onclick="switchTab('penjaga')" class="bg-blue-500/80 border border-white/40 text-white text-xs font-bold px-4 py-2.5 rounded-xl active:scale-95 transition">
-            Imbas QR Penjaga
+            Portal Penjaga
           </button>
         </div>
       </div>
@@ -617,9 +715,9 @@ function renderHome(container) {
         <i data-lucide="lock" class="w-5 h-5"></i>
       </div>
       <div>
-        <h3 class="text-xs font-extrabold text-blue-950">Perlindungan Data & Saringan Pelayan Aktif</h3>
+        <h3 class="text-xs font-extrabold text-blue-950">Perlindungan Data & Saringan Lokasi GPS Aktif</h3>
         <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">
-          Semua kata laluan disulitkan (SHA-256) dan rekod hanya dipaparkan kepada pemilik ID DELIMa serta penjaga yang sah.
+          Semua kata laluan disulitkan (SHA-256) dan permohonan balik kampung hanya sah dibuat oleh penjaga di luar kawasan asrama dengan PIN Penjaga.
         </p>
       </div>
     </div>
@@ -647,10 +745,10 @@ function renderHome(container) {
             </div>
             <div>
               <p class="text-xs font-extrabold text-blue-950">Penjaga / Ibu Bapa</p>
-              <p class="text-[11px] text-slate-500">Imbas QR anak & mohon kebenaran balik kampung</p>
+              <p class="text-[11px] text-slate-500">Sahkan PIN Penjaga & mohon balik kampung</p>
             </div>
           </div>
-          <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Imbas</span>
+          <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Masuk</span>
         </div>
 
         <div onclick="switchTab('admin')" class="py-3 flex items-center justify-between cursor-pointer active:bg-blue-50/60 rounded-xl px-1">
@@ -660,7 +758,7 @@ function renderHome(container) {
             </div>
             <div>
               <p class="text-xs font-extrabold text-blue-950">Warden & Pentadbir</p>
-              <p class="text-[11px] text-slate-500">Semak permohonan, kawalan butang & tetapan sistem</p>
+              <p class="text-[11px] text-slate-500">Semak permohonan, sekatan GPS & tetapan sistem</p>
             </div>
           </div>
           <span class="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded-full">Admin</span>
@@ -905,17 +1003,11 @@ async function handleStudentLogin() {
   const res = await callApi({ action: 'studentLogin', email, password });
 
   if (res.status === 'success') {
-    if (res.eligibility && res.eligibility.requiredDays) {
-      state.branding.requiredDays = res.eligibility.requiredDays;
-    }
-    if (res.leaveEnabled !== undefined) {
-      state.branding.leaveEnabled = Boolean(res.leaveEnabled);
-    }
+    updateGeofenceConfigFromResponse(res);
     if (Array.isArray(res.announcements)) {
       state.announcements = res.announcements;
       localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
     }
-    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
 
     state.studentData = {
       profile: res.profile,
@@ -926,10 +1018,6 @@ async function handleStudentLogin() {
       leaves: res.leaves
     };
     state.studentProfileExpanded = false;
-    if (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.email === email) {
-      state.guardianChildData = { ...state.studentData };
-      localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
-    }
     sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
     showToast("Log masuk berjaya!");
     renderCurrentTab();
@@ -947,17 +1035,11 @@ async function refreshStudentData() {
   showToast("Mengemas kini data dari eHADIR & Surau Maghrib...");
   const res = await callApi({ action: 'guardianAccess', email: state.studentData.profile.email });
   if (res.status === 'success') {
-    if (res.eligibility && res.eligibility.requiredDays) {
-      state.branding.requiredDays = res.eligibility.requiredDays;
-    }
-    if (res.leaveEnabled !== undefined) {
-      state.branding.leaveEnabled = Boolean(res.leaveEnabled);
-    }
+    updateGeofenceConfigFromResponse(res);
     if (Array.isArray(res.announcements)) {
       state.announcements = res.announcements;
       localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
     }
-    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
 
     state.studentData = {
       profile: res.profile,
@@ -967,10 +1049,6 @@ async function refreshStudentData() {
       disiplin: res.disiplin || null,
       leaves: res.leaves
     };
-    if (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.email === res.profile.email) {
-      state.guardianChildData = { ...state.studentData };
-      localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
-    }
     sessionStorage.setItem('easrama_student_data', JSON.stringify(state.studentData));
     renderCurrentTab();
     showToast("Data berjaya dikemas kini.");
@@ -1058,38 +1136,101 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA
+// 6. PORTAL PENJAGA (LAPISAN 1: GPS LUAR ASRAMA + LAPISAN 2: NO. IC/TEL & PIN 6-DIGIT PENJAGA)
 // ==========================================
 function renderPenjaga(container) {
-  if (!state.guardianChildData) {
-    container.innerHTML = `
-      <div class="ios-card p-5 space-y-4 text-center border border-blue-100">
-        <div class="w-14 h-14 rounded-3xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto">
-          <i data-lucide="qr-code" class="w-7 h-7"></i>
+  const geo = state.guardianGeoStatus || {};
+  const isGeoOn = state.branding.geofenceEnabled !== false;
+
+  // Kad Status Lokasi GPS Semasa (Sentiasa dipaparkan di atas Portal Penjaga)
+  let geoBannerHtml = '';
+  if (!isGeoOn) {
+    geoBannerHtml = `
+      <div class="p-3 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-between gap-2 text-xs">
+        <span class="text-slate-600 font-bold">Sekatan Lokasi GPS Asrama: DIMATIKAN (OFF)</span>
+      </div>
+    `;
+  } else if (!geo.checked) {
+    geoBannerHtml = `
+      <div class="p-3 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-2 text-xs text-blue-800">
+        <span class="flex items-center gap-1.5 font-bold">${getSpinnerSvg("w-3.5 h-3.5 text-blue-600")} Mengesan lokasi GPS peranti...</span>
+        <button onclick="refreshGuardianGeofenceStatus(false)" class="text-[11px] font-extrabold underline">Semak</button>
+      </div>
+    `;
+  } else if (!geo.allowed) {
+    geoBannerHtml = `
+      <div class="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5 text-xs">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-extrabold text-rose-700 flex items-center gap-1.5">
+            <i data-lucide="map-pin-off" class="w-4 h-4 shrink-0"></i> Akses Lokasi Disekat
+          </span>
+          <button onclick="refreshGuardianGeofenceStatus(false)" class="text-[10px] font-extrabold bg-white text-rose-700 border border-rose-200 px-2.5 py-1 rounded-lg">
+            Kesan Semula GPS
+          </button>
         </div>
-        <div>
-          <h2 class="text-base font-extrabold text-blue-950">Portal Pemantauan Penjaga</h2>
-          <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-            Imbas <strong>Kod QR</strong> daripada akaun pelajar untuk memautkan maklumat anak anda secara eksklusif. Penjaga hanya boleh melihat rekod anak sendiri sahaja.
+        <p class="text-[11px] text-rose-700 leading-relaxed">${geo.errorMsg}</p>
+      </div>
+    `;
+  } else {
+    const distLabel = geo.distanceM !== null
+      ? (geo.distanceM >= 1000 ? `${(geo.distanceM / 1000).toFixed(2)} km dari asrama` : `${geo.distanceM} m dari asrama`)
+      : 'Disahkan';
+    geoBannerHtml = `
+      <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+        <span class="font-extrabold text-emerald-800 flex items-center gap-1.5">
+          <i data-lucide="map-pin" class="w-4 h-4 text-emerald-600 shrink-0"></i> Lokasi Sah Luar Kawasan Asrama (${distLabel})
+        </span>
+        <button onclick="refreshGuardianGeofenceStatus(false)" class="text-[10px] font-bold text-emerald-700 underline shrink-0">GPS</button>
+      </div>
+    `;
+  }
+
+  // Jika penjaga belum log masuk atau sesi PIN belum disahkan
+  if (!state.guardianChildData || !state.guardianPin) {
+    const preEmail = state.guardianPendingEmail || (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.email) || '';
+
+    container.innerHTML = `
+      ${geoBannerHtml}
+
+      <div class="ios-card p-5 space-y-4 border border-blue-100">
+        <div class="text-center space-y-1">
+          <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center mx-auto">
+            <i data-lucide="shield-check" class="w-6 h-6"></i>
+          </div>
+          <h2 class="text-base font-extrabold text-blue-950">Pengesahan Penjaga / Ibu Bapa</h2>
+          <p class="text-xs text-slate-500 leading-relaxed">
+            Hanya penjaga di <strong>luar kawasan asrama</strong> dengan pengesahan rekod <strong>sPENDAFTARAN</strong> &amp; <strong>PIN 6-Digit Penjaga</strong> dibenarkan memohon balik kampung.
           </p>
         </div>
 
-        <button onclick="startQrScanner()" class="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-2xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
+        <button onclick="startQrScanner()" class="w-full py-3 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-extrabold text-xs rounded-2xl flex items-center justify-center gap-2 active:scale-98 transition">
           <i data-lucide="camera" class="w-4 h-4"></i>
-          Imbas Kod QR Anak Sekarang
+          Imbas Kod QR Anak (Isi ID DELIMa)
         </button>
 
-        <div class="relative py-2">
-          <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-blue-100"></div></div>
-          <div class="relative flex justify-center"><span class="bg-white px-2 text-[10px] font-bold text-slate-400 uppercase">Atau masukkan ID DELIMa anak</span></div>
-        </div>
+        <div class="space-y-2.5 pt-1">
+          <div>
+            <label class="text-[11px] font-bold text-slate-700 block mb-1">1) ID DELIMa Anak</label>
+            <input id="guardian-login-email" type="email" value="${String(preEmail).replace(/"/g, '&quot;')}" placeholder="m-xxxxxxx@moe-dl.edu.my" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
+          </div>
 
-        <div class="flex gap-2">
-          <input id="manual-qr-email" type="email" onkeydown="if(event.key==='Enter') linkChildByEmail()" placeholder="ID DELIMa anak (m-xxxx@moe-dl.edu.my)" class="flex-1 px-3 py-2.5 rounded-xl border border-blue-200 text-xs" />
-          <button id="btn-link-manual" onclick="linkChildByEmail()" class="bg-blue-700 text-white text-xs font-bold px-4 rounded-xl flex items-center justify-center gap-1.5">Paut</button>
-        </div>
+          <div>
+            <label class="text-[11px] font-bold text-slate-700 block mb-1">2) No. IC / No. Telefon Penjaga (Daftar sPENDAFTARAN)</label>
+            <input id="guardian-login-credential" type="text" placeholder="Wajib bagi pendaftaran kali pertama" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:border-blue-600" />
+            <p class="text-[10px] text-slate-400 mt-0.5">*Jika sudah menetapkan PIN 6-digit sebelum ini, boleh terus masukkan PIN di bawah.</p>
+          </div>
 
-        <div id="guardian-link-loader" class="hidden text-left"></div>
+          <div>
+            <label class="text-[11px] font-bold text-slate-700 block mb-1">3) PIN 6-Digit Rahsia Penjaga</label>
+            <input id="guardian-login-pin" type="password" maxlength="6" inputmode="numeric" onkeydown="if(event.key==='Enter') submitGuardianLogin()" placeholder="Masukkan / Cipta 6 digit PIN Penjaga" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-extrabold tracking-widest text-center focus:outline-none focus:border-blue-600" />
+          </div>
+
+          <button id="btn-guardian-verify" onclick="submitGuardianLogin()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-98 transition">
+            <i data-lucide="lock-open" class="w-4 h-4"></i> Sahkan Penjaga &amp; Buka Portal
+          </button>
+
+          <div id="guardian-link-loader" class="hidden"></div>
+        </div>
       </div>
     `;
     return;
@@ -1105,7 +1246,19 @@ function renderPenjaga(container) {
   const reachedQuota = activeCount >= MAX_ACTIVE_LEAVES;
 
   let actionBoxHtml = "";
-  if (disp.blocked) {
+  if (isGeoOn && !geo.allowed) {
+    actionBoxHtml = `
+      <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
+        <div class="flex items-center gap-2 text-rose-700">
+          <i data-lucide="map-pin-off" class="w-5 h-5 shrink-0"></i>
+          <h4 class="text-xs font-extrabold">Permohonan Disekat (Dalam Kawasan Asrama)</h4>
+        </div>
+        <p class="text-[11px] text-rose-700 leading-relaxed">
+          ${geo.errorMsg || 'Lokasi GPS anda dikesan berada di dalam kawasan asrama atau GPS belum diaktifkan.'}
+        </p>
+      </div>
+    `;
+  } else if (disp.blocked) {
     actionBoxHtml = `
       <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
         <div class="flex items-center justify-between gap-2">
@@ -1194,16 +1347,18 @@ function renderPenjaga(container) {
   }
 
   container.innerHTML = `
+    ${geoBannerHtml}
+
     <div class="ios-card p-4 space-y-3 border border-blue-100">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">ANAK DIPAUTKAN</span>
+          <span class="text-[10px] font-extrabold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">PENJAGA DISAHKAN</span>
           <h2 class="text-base font-extrabold text-blue-950 mt-1">${profile.nama}</h2>
           <p class="text-xs text-slate-500">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
           <p class="text-[11px] text-slate-400 mt-0.5">${profile.email}</p>
         </div>
         <div class="flex flex-col gap-1.5 items-end shrink-0">
-          <button onclick="unlinkGuardianChild()" class="text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-1.5 rounded-xl">Tukar Anak</button>
+          <button onclick="unlinkGuardianChild()" class="text-[11px] font-bold text-rose-600 bg-rose-50 px-2.5 py-1.5 rounded-xl">Kunci / Tukar</button>
           <button onclick="refreshGuardianData()" class="text-[11px] font-bold text-blue-600 flex items-center gap-1">
             <i data-lucide="refresh-cw" class="w-3 h-3"></i> Kemas Kini
           </button>
@@ -1224,7 +1379,7 @@ function renderPenjaga(container) {
         <p class="text-xs text-slate-400 text-center py-2">Tiada permohonan direkodkan.</p>
       ` : leaves.map(l => {
         const stUpper = String(l.status || "").toUpperCase();
-        const isEditable = stUpper === "MENUNGGU KELULUSAN" || stUpper === "";
+        const isEditable = (stUpper === "MENUNGGU KELULUSAN" || stUpper === "") && (!isGeoOn || geo.allowed);
         return `
         <div class="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-1.5">
           <div class="flex items-center justify-between gap-2">
@@ -1237,6 +1392,7 @@ function renderPenjaga(container) {
           <p class="text-[11px] text-slate-500">Tarikh Mohon: <span class="font-semibold text-slate-700">${formatMalayDateLabel(l.tarikhMohon)}</span></p>
           <p class="text-xs font-bold text-slate-800">Tarikh Keluar Asrama: ${formatMalayDateLabel(l.tarikhKeluar, l.keluarIso)}</p>
           <p class="text-xs font-bold text-slate-800">Tarikh Pulang Asrama: ${formatMalayDateLabel(l.tarikhPulang, l.pulangIso)}</p>
+          ${l.lokasiMohon && l.lokasiMohon !== '-' ? `<p class="text-[10px] text-slate-400">Lokasi Mohon: ${l.lokasiMohon}</p>` : ''}
 
           ${(isEditable && l.rowNumber) ? `
             <div class="grid grid-cols-2 gap-2 pt-2 border-t border-blue-100/80">
@@ -1263,7 +1419,7 @@ function startQrScanner() {
         <button onclick="closeModal()" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
       <div id="qr-reader" class="w-full rounded-2xl overflow-hidden bg-slate-900"></div>
-      <p class="text-[11px] text-slate-500 text-center">Halakan kamera ke Kod QR pada skrin telefon anak anda.</p>
+      <p class="text-[11px] text-slate-500 text-center">Halakan kamera ke Kod QR anak anda untuk mengisi ID DELIMa.</p>
     </div>
   `);
 
@@ -1273,67 +1429,79 @@ function startQrScanner() {
       { facingMode: "environment" },
       { fps: 10, qrbox: 220 },
       (decodedText) => {
+        let foundEmail = "";
         try {
           const parsed = JSON.parse(decodedText);
-          if (parsed.email) {
-            closeModal();
-            linkChildWithEmailValue(parsed.email);
-          }
+          if (parsed.email) foundEmail = parsed.email.trim().toLowerCase();
         } catch (e) {
-          if (decodedText.includes('@')) {
-            closeModal();
-            linkChildWithEmailValue(decodedText);
-          }
+          if (decodedText.includes('@')) foundEmail = decodedText.trim().toLowerCase();
+        }
+        if (foundEmail) {
+          state.guardianPendingEmail = foundEmail;
+          closeModal();
+          renderCurrentTab();
+          showToast("ID DELIMa anak diisi. Sila lengkapkan pengesahan Penjaga.");
         }
       }
     ).catch(() => {
-      showToast("Kamera tidak dapat diakses. Sila gunakan input ID DELIMa di bawah.");
+      showToast("Kamera tidak dapat diakses. Sila taip ID DELIMa anak secara manual.");
       closeModal();
     });
   }, 200);
 }
 
-function linkChildByEmail() {
-  const email = document.getElementById('manual-qr-email').value.trim().toLowerCase();
-  linkChildWithEmailValue(email);
-}
+async function submitGuardianLogin() {
+  const email = (document.getElementById('guardian-login-email')?.value || '').trim().toLowerCase();
+  const guardianCredential = (document.getElementById('guardian-login-credential')?.value || '').trim();
+  const guardianPin = (document.getElementById('guardian-login-pin')?.value || '').trim();
 
-async function linkChildWithEmailValue(email) {
   if (!email) {
-    showToast("Sila masukkan ID DELIMa pelajar.");
+    showToast("Sila masukkan ID DELIMa anak.");
+    return;
+  }
+  if (!/^\d{6}$/.test(guardianPin)) {
+    showToast("PIN Penjaga mestilah tepat 6 digit nombor.");
     return;
   }
 
-  if (state.guardianChildData && state.guardianChildData.profile && state.guardianChildData.profile.email === email) {
-    state.guardianCheckingEligibility = true;
-    renderCurrentTab();
-    syncGuardianDataSilent();
-    return;
-  }
-
-  const btn = document.getElementById('btn-link-manual');
+  const btn = document.getElementById('btn-guardian-verify');
   const loader = document.getElementById('guardian-link-loader');
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = getSpinnerSvg("w-4 h-4 text-white");
+    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Mengesahkan Lokasi &amp; Penjaga...</span>`;
   }
   if (loader) {
-    loader.innerHTML = getLoadingCardHtml("Memautkan Akaun Anak...", "Membuka profil dan rekod permohonan dengan pantas.");
+    loader.innerHTML = getLoadingCardHtml("Menyemak Lokasi GPS & Rekod Penjaga...", "Mengesahkan lokasi luar kawasan asrama serta PIN Penjaga.");
     loader.classList.remove('hidden');
   }
 
-  const res = await callApi({ action: 'guardianQuickLink', email });
-  if (res.status === 'success') {
-    if (res.eligibility && res.eligibility.requiredDays) {
-      state.branding.requiredDays = res.eligibility.requiredDays;
+  const geo = await refreshGuardianGeofenceStatus(true);
+  if (state.branding.geofenceEnabled !== false && !geo.allowed) {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `<i data-lucide="lock-open" class="w-4 h-4"></i> Sahkan Penjaga &amp; Buka Portal`;
+      lucide.createIcons();
     }
-    if (res.leaveEnabled !== undefined) {
-      state.branding.leaveEnabled = Boolean(res.leaveEnabled);
-    }
-    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+    if (loader) loader.classList.add('hidden');
+    renderCurrentTab();
+    showToast(geo.errorMsg || "Lokasi GPS berada di dalam kawasan asrama.");
+    return;
+  }
 
-    const hasAttendance = Array.isArray(res.rawAttendance) && res.rawAttendance.length > 0;
-    state.guardianCheckingEligibility = !hasAttendance;
+  const res = await callApi({
+    action: 'guardianVerifyAndLogin',
+    email,
+    guardianCredential,
+    guardianPin,
+    userLat: geo.lat,
+    userLng: geo.lng
+  });
+
+  if (res && res.status === 'success') {
+    updateGeofenceConfigFromResponse(res);
+    state.guardianPin = guardianPin;
+    state.guardianPendingEmail = email;
+    sessionStorage.setItem('easrama_guardian_pin', guardianPin);
 
     state.guardianChildData = {
       profile: res.profile,
@@ -1344,19 +1512,16 @@ async function linkChildWithEmailValue(email) {
       leaves: res.leaves || []
     };
     localStorage.setItem('easrama_guardian_data', JSON.stringify(state.guardianChildData));
-    showToast(`Berjaya dipautkan dengan ${res.profile.nama}`);
+    showToast(res.message || "Pengesahan Penjaga berjaya!");
     renderCurrentTab();
-
-    if (!hasAttendance) {
-      syncGuardianDataSilent();
-    }
   } else {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = "Paut";
+      btn.innerHTML = `<i data-lucide="lock-open" class="w-4 h-4"></i> Sahkan Penjaga &amp; Buka Portal`;
+      lucide.createIcons();
     }
     if (loader) loader.classList.add('hidden');
-    showToast(res.message || "Maklumat pelajar tidak dijumpai.");
+    showToast(res?.message || "Gagal mengesahkan Penjaga.");
   }
 }
 
@@ -1365,12 +1530,15 @@ async function refreshGuardianData() {
   state.guardianCheckingEligibility = true;
   renderCurrentTab();
   await syncGuardianDataSilent();
-  showToast("Rekod anak dikemas kini.");
+  showToast("Rekod anak & lokasi GPS dikemas kini.");
 }
 
 function unlinkGuardianChild() {
   state.guardianChildData = null;
+  state.guardianPin = '';
+  state.guardianPendingEmail = '';
   state.guardianCheckingEligibility = false;
+  sessionStorage.removeItem('easrama_guardian_pin');
   localStorage.removeItem('easrama_guardian_data');
   switchTab('home');
 }
@@ -1434,6 +1602,11 @@ function validateLeaveDatesLive(ignoreRowNumber) {
 
 function openLeaveRequestModal() {
   const { profile, leaves } = state.guardianChildData;
+  const geo = state.guardianGeoStatus || {};
+  if (state.branding.geofenceEnabled !== false && !geo.allowed) {
+    showToast(geo.errorMsg || "Permohonan disekat kerana anda berada di dalam kawasan asrama.");
+    return;
+  }
   const disp = typeof getStudentDisiplinInfo === 'function'
     ? getStudentDisiplinInfo(state.guardianChildData)
     : { blocked: false, catatan: '' };
@@ -1465,7 +1638,7 @@ function openLeaveRequestModal() {
       <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-100 text-xs space-y-0.5">
         <p class="font-extrabold text-blue-950">${profile.nama}</p>
         <p class="text-slate-600">Kelas: ${profile.kelas} • Dorm: ${profile.dorm}</p>
-        <p class="text-[10px] font-bold text-blue-700 pt-0.5">*Tarikh Mohon direkodkan secara automatik oleh sistem</p>
+        <p class="text-[10px] font-bold text-blue-700 pt-0.5">*Lokasi GPS &amp; PIN Penjaga disahkan</p>
       </div>
 
       ${activeLeaves.length > 0 ? `
@@ -1538,7 +1711,15 @@ async function submitLeaveRequest() {
 
   const btn = document.getElementById('btn-submit-leave');
   btn.disabled = true;
-  btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menghantar permohonan...</span>`;
+  btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Mengesahkan GPS &amp; menghantar...</span>`;
+
+  const geo = await refreshGuardianGeofenceStatus(true);
+  if (state.branding.geofenceEnabled !== false && !geo.allowed) {
+    btn.disabled = false;
+    btn.textContent = "Hantar Permohonan Balik Kampung";
+    showToast(geo.errorMsg || "Lokasi berada di dalam kawasan asrama.");
+    return;
+  }
 
   const res = await callApi({
     action: 'submitLeave',
@@ -1547,7 +1728,10 @@ async function submitLeaveRequest() {
     dorm: profile.dorm,
     kelas: profile.kelas,
     tarikhKeluar,
-    tarikhPulang
+    tarikhPulang,
+    guardianPin: state.guardianPin,
+    userLat: geo.lat,
+    userLng: geo.lng
   });
 
   if (res.status === 'success') {
@@ -1644,12 +1828,23 @@ async function submitEditLeave(rowNumber) {
   btn.disabled = true;
   btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menyimpan perubahan...</span>`;
 
+  const geo = await refreshGuardianGeofenceStatus(true);
+  if (state.branding.geofenceEnabled !== false && !geo.allowed) {
+    btn.disabled = false;
+    btn.textContent = "Simpan Perubahan Tarikh";
+    showToast(geo.errorMsg || "Lokasi berada di dalam kawasan asrama.");
+    return;
+  }
+
   const res = await callApi({
     action: 'editLeave',
     email: profile.email,
     rowNumber: rowNumber,
     tarikhKeluar: tarikhKeluar,
-    tarikhPulang: tarikhPulang
+    tarikhPulang: tarikhPulang,
+    guardianPin: state.guardianPin,
+    userLat: geo.lat,
+    userLng: geo.lng
   });
 
   if (res.status === 'success') {
@@ -1697,10 +1892,23 @@ async function executeDeleteLeave(rowNumber) {
     btn.innerHTML = `${getSpinnerSvg("w-3.5 h-3.5 text-white")} <span>Memadam...</span>`;
   }
 
+  const geo = await refreshGuardianGeofenceStatus(true);
+  if (state.branding.geofenceEnabled !== false && !geo.allowed) {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Ya, Padam";
+    }
+    showToast(geo.errorMsg || "Lokasi berada di dalam kawasan asrama.");
+    return;
+  }
+
   const res = await callApi({
     action: 'deleteLeave',
     email: profile.email,
-    rowNumber: rowNumber
+    rowNumber: rowNumber,
+    guardianPin: state.guardianPin,
+    userLat: geo.lat,
+    userLng: geo.lng
   });
 
   if (res.status === 'success') {
@@ -1737,7 +1945,7 @@ function renderAnalitik(container) {
         </div>
         <h3 class="text-base font-extrabold text-blue-950">Analitik Kehadiran Terkawal</h3>
         <p class="text-xs text-slate-500 leading-relaxed">
-          Demi keselamatan privasi pelajar, analitik kehadiran pagi & malam hanya dipaparkan selepas pelajar log masuk atau penjaga mengimbas Kod QR anak mereka.
+          Demi keselamatan privasi pelajar, analitik kehadiran pagi & malam hanya dipaparkan selepas pelajar log masuk atau penjaga mengesahkan PIN Penjaga.
         </p>
         <div class="flex gap-2 justify-center pt-1">
           <button onclick="switchTab('pelajar')" class="bg-blue-600 text-white text-xs font-bold px-4 py-2 rounded-xl">Log Masuk Pelajar</button>
@@ -1830,7 +2038,7 @@ function renderAnalitik(container) {
 }
 
 // ==========================================
-// 8. PANEL ADMIN / WARDEN
+// 8. PANEL ADMIN / WARDEN (TERMASUK TETAPAN GEOFENCE ASRAMA & RESET PIN PENJAGA)
 // ==========================================
 function setAdminSection(sectionName) {
   state.adminSection = sectionName;
@@ -1843,6 +2051,77 @@ function setAdminSection(sectionName) {
 function setAdminLeaveFilter(filterMode) {
   state.adminLeaveFilter = filterMode;
   renderCurrentTab();
+}
+
+async function captureAdminCurrentAsramaLocation() {
+  showToast("Mengambil koordinat GPS semasa...");
+  try {
+    const pos = await getDeviceGpsPosition();
+    const latEl = document.getElementById('admin-asrama-lat-input');
+    const lngEl = document.getElementById('admin-asrama-lng-input');
+    if (latEl) latEl.value = pos.lat.toFixed(6);
+    if (lngEl) lngEl.value = pos.lng.toFixed(6);
+    showToast("Koordinat GPS semasa diisi. Tekan 'Simpan Lokasi Asrama'.");
+  } catch (e) {
+    showToast(e.message || "Gagal mendapatkan GPS semasa.");
+  }
+}
+
+async function saveAdminGeofenceSettings(forceToggleBool) {
+  const latEl = document.getElementById('admin-asrama-lat-input');
+  const lngEl = document.getElementById('admin-asrama-lng-input');
+  const radEl = document.getElementById('admin-asrama-rad-input');
+
+  const enabled = typeof forceToggleBool === 'boolean'
+    ? forceToggleBool
+    : (state.branding.geofenceEnabled !== false);
+  const lat = parseFloat(latEl ? latEl.value : state.branding.asramaLat);
+  const lng = parseFloat(lngEl ? lngEl.value : state.branding.asramaLng);
+  const radiusM = parseInt(radEl ? radEl.value : state.branding.asramaRadiusM, 10);
+
+  if (isNaN(lat) || isNaN(lng) || isNaN(radiusM)) {
+    showToast("Sila pastikan Latitude, Longitude dan Radius sah.");
+    return;
+  }
+
+  showToast("Menyimpan tetapan lokasi asrama...");
+  const res = await callApi({
+    action: 'adminSaveGeofenceSettings',
+    adminPass: state.adminPass,
+    geofenceEnabled: enabled,
+    asramaLat: lat,
+    asramaLng: lng,
+    asramaRadiusM: radiusM
+  });
+
+  if (res && res.status === 'success') {
+    updateGeofenceConfigFromResponse(res);
+    renderCurrentTab();
+    showToast(res.message || "Tetapan lokasi asrama disimpan.");
+  } else {
+    showToast(res?.message || "Gagal menyimpan tetapan lokasi.");
+  }
+}
+
+async function executeAdminResetGuardianPin() {
+  const email = (document.getElementById('admin-reset-guardian-email')?.value || '').trim().toLowerCase();
+  if (!email) {
+    showToast("Sila masukkan ID DELIMa pelajar.");
+    return;
+  }
+  showToast("Menetapkan semula PIN Penjaga...");
+  const res = await callApi({
+    action: 'adminResetGuardianPin',
+    adminPass: state.adminPass,
+    email
+  });
+  if (res && res.status === 'success') {
+    const inp = document.getElementById('admin-reset-guardian-email');
+    if (inp) inp.value = '';
+    showToast(res.message);
+  } else {
+    showToast(res?.message || "Gagal set semula PIN Penjaga.");
+  }
 }
 
 function renderAdmin(container) {
@@ -1869,6 +2148,10 @@ function renderAdmin(container) {
   const previewLogo = state.pendingLogoBase64 !== null ? state.pendingLogoBase64 : state.branding.logoBase64;
   const currentReqDays = state.branding.requiredDays || 3;
   const isLeaveEnabled = state.branding.leaveEnabled !== false;
+  const isGeofenceEnabled = state.branding.geofenceEnabled !== false;
+  const curAsramaLat = state.branding.asramaLat || 5.0168;
+  const curAsramaLng = state.branding.asramaLng || 100.5356;
+  const curAsramaRad = state.branding.asramaRadiusM || 400;
 
   const allLeaves = Array.isArray(state.adminLeaves) ? state.adminLeaves : [];
   const pendingLeaves = allLeaves.filter(l => {
@@ -1957,6 +2240,7 @@ function renderAdmin(container) {
               <p><strong>Tarikh Mohon:</strong> ${formatMalayDateLabel(l.tarikhMohon)}</p>
               <p><strong>Tarikh Keluar Asrama:</strong> ${formatMalayDateLabel(l.tarikhKeluar)}</p>
               <p><strong>Tarikh Pulang Asrama:</strong> ${formatMalayDateLabel(l.tarikhPulang)}</p>
+              ${l.lokasiMohon && l.lokasiMohon !== '-' ? `<p class="text-[10px] text-emerald-700 pt-0.5"><strong>Lokasi Penjaga:</strong> ${l.lokasiMohon}</p>` : ''}
             </div>
             <div class="grid grid-cols-2 gap-2 pt-1">
               <button onclick="updateLeaveStatus(${l.rowNumber}, 'DILULUSKAN')" class="py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl active:scale-95 transition">
@@ -2046,6 +2330,78 @@ function renderAdmin(container) {
       : `<p class="text-xs text-slate-400 text-center py-4">Modul disiplin sedang dimuatkan...</p>`;
   } else if (activeSec === 'SETTINGS') {
     sectionHtml = `
+      <!-- SEKATAN LOKASI GPS KAWASAN ASRAMA (GEOFENCING) -->
+      <div class="ios-card p-4 space-y-3 border border-blue-100">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-xl ${isGeofenceEnabled ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-500'} flex items-center justify-center shrink-0">
+              <i data-lucide="map-pin" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <h3 class="text-base font-extrabold text-blue-950">Sekatan Lokasi GPS Asrama</h3>
+              <p class="text-[10px] text-slate-400">Sekat peranti di dalam kawasan asrama daripada memohon balik kampung</p>
+            </div>
+          </div>
+          <span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${
+            isGeofenceEnabled ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700'
+          }">
+            ${isGeofenceEnabled ? 'AKTIF (ON)' : 'TUTUP (OFF)'}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="saveAdminGeofenceSettings(true)" class="py-2 rounded-xl text-xs font-extrabold ${
+            isGeofenceEnabled ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700 border border-blue-200'
+          }">
+            Aktifkan Sekatan GPS
+          </button>
+          <button onclick="saveAdminGeofenceSettings(false)" class="py-2 rounded-xl text-xs font-extrabold ${
+            !isGeofenceEnabled ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700 border border-rose-200'
+          }">
+            Matikan (OFF)
+          </button>
+        </div>
+
+        <div class="space-y-2 bg-blue-50/50 p-3 rounded-2xl border border-blue-100">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-[10px] font-bold text-slate-600 block mb-1">Latitude Asrama</label>
+              <input id="admin-asrama-lat-input" type="number" step="any" value="${curAsramaLat}" class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold text-slate-800" />
+            </div>
+            <div>
+              <label class="text-[10px] font-bold text-slate-600 block mb-1">Longitude Asrama</label>
+              <input id="admin-asrama-lng-input" type="number" step="any" value="${curAsramaLng}" class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold text-slate-800" />
+            </div>
+          </div>
+
+          <div>
+            <label class="text-[10px] font-bold text-slate-600 block mb-1">Radius Kawasan Larangan Asrama (Meter)</label>
+            <input id="admin-asrama-rad-input" type="number" min="50" max="10000" value="${curAsramaRad}" class="w-full bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-extrabold text-blue-950" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button type="button" onclick="captureAdminCurrentAsramaLocation()" class="py-2 px-2 bg-white hover:bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1">
+              <i data-lucide="crosshair" class="w-3.5 h-3.5"></i> Ambil GPS Semasa
+            </button>
+            <button type="button" onclick="saveAdminGeofenceSettings(null)" class="py-2 px-2 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-extrabold rounded-xl shadow-xs">
+              Simpan Lokasi Asrama
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SET SEMULA PIN 6-DIGIT PENJAGA -->
+      <div class="ios-card p-4 space-y-2.5 border border-blue-100">
+        <h3 class="text-base font-extrabold text-blue-950">Set Semula PIN 6-Digit Penjaga</h3>
+        <p class="text-[10px] text-slate-400">Gunakan jika ibu bapa terlupa PIN Penjaga yang telah didaftarkan</p>
+        <div class="flex gap-2">
+          <input id="admin-reset-guardian-email" type="email" placeholder="ID DELIMa pelajar (m-xxxx@moe-dl.edu.my)" class="flex-1 px-3 py-2 rounded-xl border border-blue-200 text-xs" />
+          <button onclick="executeAdminResetGuardianPin()" class="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold rounded-xl shrink-0">
+            Reset PIN
+          </button>
+        </div>
+      </div>
+
       <div class="ios-card p-4 space-y-3 border border-blue-100">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -2461,17 +2817,11 @@ async function loginAdmin() {
     state.adminPass = pass;
     state.adminLeaves = res.leaves || [];
     sessionStorage.setItem('easrama_admin_leaves', JSON.stringify(state.adminLeaves));
-    if (res.requiredDays) {
-      state.branding.requiredDays = res.requiredDays;
-    }
-    if (res.leaveEnabled !== undefined) {
-      state.branding.leaveEnabled = Boolean(res.leaveEnabled);
-    }
+    updateGeofenceConfigFromResponse(res);
     if (Array.isArray(res.announcements)) {
       state.announcements = res.announcements;
       localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
     }
-    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     state.pendingLogoBase64 = null;
     sessionStorage.setItem('easrama_admin_pass', pass);
     if (typeof loadAdminDisiplin === 'function') loadAdminDisiplin();
@@ -2493,17 +2843,11 @@ async function loadAdminLeaves() {
   if (res.status === 'success') {
     state.adminLeaves = res.leaves || [];
     sessionStorage.setItem('easrama_admin_leaves', JSON.stringify(state.adminLeaves));
-    if (res.requiredDays) {
-      state.branding.requiredDays = res.requiredDays;
-    }
-    if (res.leaveEnabled !== undefined) {
-      state.branding.leaveEnabled = Boolean(res.leaveEnabled);
-    }
+    updateGeofenceConfigFromResponse(res);
     if (Array.isArray(res.announcements)) {
       state.announcements = res.announcements;
       localStorage.setItem('easrama_announcements', JSON.stringify(state.announcements));
     }
-    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
     if (typeof loadAdminDisiplin === 'function') loadAdminDisiplin();
     renderCurrentTab();
     showToast("Senarai dikemas kini.");
