@@ -115,6 +115,7 @@ let state = {
     logoBase64: '',
     requiredDays: 3,
     leaveEnabled: true,
+    shareButtonEnabled: true,
     geofenceEnabled: true,
     asramaLat: 5.0168,
     asramaLng: 100.5356,
@@ -202,6 +203,25 @@ function formatMalayDateLabel(rawStr, isoFallback) {
   return s;
 }
 
+function updateDynamicAppIcons(logoDataUrl) {
+  if (!logoDataUrl) return;
+  let appleIcon = document.querySelector("link[rel='apple-touch-icon']");
+  if (!appleIcon) {
+    appleIcon = document.createElement('link');
+    appleIcon.rel = 'apple-touch-icon';
+    document.head.appendChild(appleIcon);
+  }
+  appleIcon.href = logoDataUrl;
+
+  let favicon = document.querySelector("link[rel='icon']");
+  if (!favicon) {
+    favicon = document.createElement('link');
+    favicon.rel = 'icon';
+    document.head.appendChild(favicon);
+  }
+  favicon.href = logoDataUrl;
+}
+
 function applyBrandingToHeader() {
   const titleEl = document.getElementById('system-main-title');
   const logoBox = document.getElementById('system-logo-box');
@@ -213,6 +233,7 @@ function applyBrandingToHeader() {
     if (state.branding.logoBase64) {
       logoBox.className = "w-14 h-14 rounded-2xl bg-white flex items-center justify-center shadow-sm shrink-0 overflow-hidden border border-blue-200 p-1";
       logoBox.innerHTML = `<img src="${state.branding.logoBase64}" alt="Logo" class="w-full h-full object-contain" />`;
+      updateDynamicAppIcons(state.branding.logoBase64);
     } else {
       logoBox.className = "w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-800 flex items-center justify-center text-white shadow-md shrink-0 overflow-hidden border border-blue-200";
       logoBox.innerHTML = `<i data-lucide="school" class="w-7 h-7"></i>`;
@@ -221,10 +242,44 @@ function applyBrandingToHeader() {
   }
 }
 
+function getPublicWebAppUrl() {
+  return window.location.origin + window.location.pathname;
+}
+
+function copyWebBaseLink() {
+  const url = getPublicWebAppUrl();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(() => {
+      showToast("Pautan sistem eASRAMA berjaya disalin!");
+    }).catch(() => {
+      copyText(url);
+    });
+  } else {
+    copyText(url);
+  }
+}
+
+function shareWebBaseApp() {
+  const url = getPublicWebAppUrl();
+  const title = state.branding.title || DEFAULT_SYSTEM_TITLE;
+  const shareText = `Sila layari & pasang aplikasi rasmi ${title}:\n${url}`;
+
+  if (navigator.share) {
+    navigator.share({
+      title: title,
+      text: shareText,
+      url: url
+    }).catch(() => {});
+  } else {
+    copyWebBaseLink();
+  }
+}
+
 function updateGeofenceConfigFromResponse(res) {
   if (!res) return;
   if (res.requiredDays) state.branding.requiredDays = res.requiredDays;
   if (res.leaveEnabled !== undefined) state.branding.leaveEnabled = Boolean(res.leaveEnabled);
+  if (res.shareButtonEnabled !== undefined) state.branding.shareButtonEnabled = Boolean(res.shareButtonEnabled);
   if (res.geofenceEnabled !== undefined) state.branding.geofenceEnabled = Boolean(res.geofenceEnabled);
   if (res.asramaLat !== undefined) state.branding.asramaLat = Number(res.asramaLat);
   if (res.asramaLng !== undefined) state.branding.asramaLng = Number(res.asramaLng);
@@ -587,7 +642,7 @@ function renderCombinedAttendanceCardHtml(r) {
 }
 
 // ==========================================
-// 4. NAVIGASI & PAPARAN UTAMA (BUTANG PENJAGA KEKAL DIPAPARKAN)
+// 4. NAVIGASI & PAPARAN UTAMA (TERMASUK BUTTON SHARE WEB BASE DI HOME)
 // ==========================================
 function switchTab(tab) {
   state.currentTab = tab;
@@ -667,6 +722,29 @@ function renderHome(container) {
   const isAdminLogged = Boolean(state.adminPass);
   const isLoggedIn = isStudentLogged || isGuardianLogged || isAdminLogged;
 
+  const isShareEnabled = state.branding.shareButtonEnabled !== false;
+  const shareCardHtml = isShareEnabled ? `
+    <div class="ios-card p-3.5 bg-white border border-blue-100 flex items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+          <i data-lucide="share-2" class="w-4 h-4"></i>
+        </div>
+        <div class="min-w-0">
+          <h3 class="text-xs font-extrabold text-blue-950">Kongsi Aplikasi eASRAMA</h3>
+          <p class="text-[10px] text-slate-500 truncate">${getPublicWebAppUrl()}</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="copyWebBaseLink()" class="px-2.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-extrabold rounded-xl flex items-center gap-1 active:scale-95 transition">
+          <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy
+        </button>
+        <button onclick="shareWebBaseApp()" class="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-extrabold rounded-xl shadow-2xs flex items-center gap-1 active:scale-95 transition">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i> Share
+        </button>
+      </div>
+    </div>
+  ` : '';
+
   if (isLoggedIn) {
     let userLabel = "Pentadbir / Warden";
     let portalTarget = "admin";
@@ -710,6 +788,8 @@ function renderHome(container) {
         </div>
         <i data-lucide="megaphone" class="w-28 h-28 text-white/10 absolute -right-3 -bottom-3"></i>
       </div>
+
+      ${shareCardHtml}
 
       <div class="ios-card p-4 space-y-3 border border-blue-100">
         <div class="flex items-center justify-between">
@@ -776,6 +856,8 @@ function renderHome(container) {
       <i data-lucide="shield-check" class="w-32 h-32 text-white/10 absolute -right-4 -bottom-4"></i>
     </div>
 
+    ${shareCardHtml}
+
     <div class="ios-card p-4 flex items-center gap-3 bg-white border border-blue-100">
       <div class="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0">
         <i data-lucide="lock" class="w-5 h-5"></i>
@@ -840,7 +922,7 @@ function copyText(txt) {
 }
 
 // ==========================================
-// 5. PORTAL PELAJAR (LOG MASUK PANTAS)
+// 5. PORTAL PELAJAR
 // ==========================================
 function toggleStudentProfilePanel() {
   state.studentProfileExpanded = !state.studentProfileExpanded;
@@ -1105,7 +1187,6 @@ async function handleStudentLogin() {
     showToast("Log masuk berjaya!");
     renderCurrentTab();
 
-    // Muatkan rekod kehadiran penuh di belakang tabir jika belum ada dalam cache
     if (!res.hasAttendanceNow) {
       syncStudentAttendanceSilent(email);
     }
@@ -1206,7 +1287,7 @@ async function confirmResetPassword(email) {
 }
 
 // ==========================================
-// 6. PORTAL PENJAGA (BUTANG KEKAL ADA, TETAPI TELEFON PELAJAR DISEKAT)
+// 6. PORTAL PENJAGA
 // ==========================================
 function renderPenjaga(container) {
   if (isStudentDeviceLocked()) {
@@ -2434,6 +2515,7 @@ function renderAdmin(container) {
   const previewLogo = state.pendingLogoBase64 !== null ? state.pendingLogoBase64 : state.branding.logoBase64;
   const currentReqDays = state.branding.requiredDays || 3;
   const isLeaveEnabled = state.branding.leaveEnabled !== false;
+  const isShareEnabled = state.branding.shareButtonEnabled !== false;
   const isGeofenceEnabled = state.branding.geofenceEnabled !== false;
   const curAsramaLat = state.branding.asramaLat || 5.0168;
   const curAsramaLng = state.branding.asramaLng || 100.5356;
@@ -2616,6 +2698,44 @@ function renderAdmin(container) {
       : `<p class="text-xs text-slate-400 text-center py-4">Modul disiplin sedang dimuatkan...</p>`;
   } else if (activeSec === 'SETTINGS') {
     sectionHtml = `
+      <!-- KAWALAN BUTTON SHARE WEB BASE DI HOME -->
+      <div class="ios-card p-4 space-y-3 border border-blue-100">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-xl ${isShareEnabled ? 'bg-blue-100 text-blue-600' : 'bg-rose-100 text-rose-600'} flex items-center justify-center shrink-0">
+              <i data-lucide="share-2" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <h3 class="text-base font-extrabold text-blue-950">Butang Kongsi Web Base (HOME)</h3>
+              <p class="text-[10px] text-slate-400">Benarkan pengguna menyalin &amp; menyebarkan pautan aplikasi di laman utama</p>
+            </div>
+          </div>
+          <span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${
+            isShareEnabled ? 'bg-blue-600 text-white' : 'bg-rose-100 text-rose-700'
+          }">
+            ${isShareEnabled ? 'AKTIF (ON)' : 'TUTUP (OFF)'}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button onclick="toggleAdminShareButton(true)" class="py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+            isShareEnabled
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100'
+          }">
+            <i data-lucide="check-circle" class="w-4 h-4"></i> AKTIFKAN (ON)
+          </button>
+          <button onclick="toggleAdminShareButton(false)" class="py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+            !isShareEnabled
+              ? 'bg-rose-600 text-white shadow-sm'
+              : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+          }">
+            <i data-lucide="x-circle" class="w-4 h-4"></i> MATIKAN (OFF)
+          </button>
+        </div>
+      </div>
+
+      <!-- SEKATAN LOKASI GPS KAWASAN ASRAMA -->
       <div class="ios-card p-4 space-y-3 border border-blue-100">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -2751,7 +2871,7 @@ function renderAdmin(container) {
           </div>
           <div>
             <h3 class="text-base font-extrabold text-blue-950">Tetapan Tajuk & Logo Sistem</h3>
-            <p class="text-[10px] text-slate-400">Perubahan akan dipaparkan pada bahagian atas aplikasi semua pengguna</p>
+            <p class="text-[10px] text-slate-400">Muat naik logo baharu untuk mengemas kini paparan &amp; ikon aplikasi</p>
           </div>
         </div>
 
@@ -2974,6 +3094,24 @@ async function toggleAdminLeaveButton(enableState) {
   }
 }
 
+async function toggleAdminShareButton(enableState) {
+  showToast(enableState ? "Mengaktifkan butang kongsi..." : "Menutup butang kongsi...");
+  const res = await callApi({
+    action: 'adminToggleShareButton',
+    adminPass: state.adminPass,
+    shareButtonEnabled: enableState
+  });
+
+  if (res.status === 'success') {
+    state.branding.shareButtonEnabled = Boolean(res.shareButtonEnabled);
+    localStorage.setItem('easrama_branding', JSON.stringify(state.branding));
+    renderCurrentTab();
+    showToast(res.message);
+  } else {
+    showToast(res.message || "Gagal mengemas kini status butang kongsi.");
+  }
+}
+
 async function saveAdminLeaveRule() {
   const input = document.getElementById('admin-required-days-input');
   const days = parseInt(input ? input.value : "3", 10);
@@ -3013,7 +3151,7 @@ function handleLogoFileSelect(input) {
   reader.onload = function(e) {
     const img = new Image();
     img.onload = function() {
-      const maxDim = 160;
+      const maxDim = 192;
       let w = img.width;
       let h = img.height;
       if (w > maxDim || h > maxDim) {
@@ -3031,7 +3169,7 @@ function handleLogoFileSelect(input) {
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, w, h);
 
-      const compressedDataUrl = canvas.toDataURL('image/png', 0.85);
+      const compressedDataUrl = canvas.toDataURL('image/png', 0.9);
       state.pendingLogoBase64 = compressedDataUrl;
       renderCurrentTab();
       showToast("Logo sedia untuk disimpan. Tekan 'Simpan Tajuk & Logo Sistem'.");
