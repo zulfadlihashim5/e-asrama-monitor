@@ -1,6 +1,6 @@
 // ============================================================
 // MODUL BERASINGAN: JUALAN PERALATAN ASRAMA (sJUAL & sORDER)
-// Fail: jualan.js (Paparan Grid 2 Kolum, Butang Troli & Edit Pesanan User)
+// Fail: jualan.js (Admin-Only View selepas Login + Bayaran QR TnG)
 // ============================================================
 
 const DEFAULT_JUALAN_PAGE_TITLE = "Jualan Peralatan Asrama";
@@ -16,7 +16,9 @@ function ensureJualanState() {
   if (!state.jualanHeader || typeof state.jualanHeader !== 'object') {
     state.jualanHeader = JSON.parse(localStorage.getItem('easrama_jualan_header')) || {
       title: DEFAULT_JUALAN_PAGE_TITLE,
-      subtitle: DEFAULT_JUALAN_PAGE_SUBTITLE
+      subtitle: DEFAULT_JUALAN_PAGE_SUBTITLE,
+      tngQrBase64: '',
+      tngAccountName: ''
     };
   }
   if (!Array.isArray(state.jualanItems)) {
@@ -41,13 +43,19 @@ function ensureJualanState() {
     state.jualanOrderFilter = 'SEMUA';
   }
   if (state.jualanSubView === undefined) {
-    state.jualanSubView = 'KATALOG'; // 'KATALOG' | 'PESANAN_SAYA'
+    state.jualanSubView = 'KATALOG';
   }
   if (state.jualanCatalogLoaded === undefined) {
     state.jualanCatalogLoaded = false;
   }
   if (state.pendingJualImageBase64 === undefined) {
     state.pendingJualImageBase64 = '';
+  }
+  if (state.pendingTngQrBase64 === undefined) {
+    state.pendingTngQrBase64 = null;
+  }
+  if (state.pendingUserReceiptBase64 === undefined) {
+    state.pendingUserReceiptBase64 = '';
   }
   if (state.jualanBarcodeScanner === undefined) {
     state.jualanBarcodeScanner = null;
@@ -59,9 +67,21 @@ function formatRM(amount) {
   return 'RM ' + num.toFixed(2);
 }
 
+// Hanya aktif jika Admin Jualan log masuk secara khusus melalui butang Admin Jualan
 function getActiveJualanAdminPass() {
   ensureJualanState();
-  return state.jualanAdminPass || state.adminPass || null;
+  return state.jualanAdminPass || null;
+}
+
+function saveHeaderToLocal(hdr) {
+  ensureJualanState();
+  state.jualanHeader = {
+    title: (hdr && hdr.title) || DEFAULT_JUALAN_PAGE_TITLE,
+    subtitle: (hdr && hdr.subtitle) || DEFAULT_JUALAN_PAGE_SUBTITLE,
+    tngQrBase64: (hdr && hdr.tngQrBase64 !== undefined) ? hdr.tngQrBase64 : (state.jualanHeader.tngQrBase64 || ''),
+    tngAccountName: (hdr && hdr.tngAccountName !== undefined) ? hdr.tngAccountName : (state.jualanHeader.tngAccountName || '')
+  };
+  localStorage.setItem('easrama_jualan_header', JSON.stringify(state.jualanHeader));
 }
 
 function getNextPreviewSku() {
@@ -117,13 +137,7 @@ async function fetchJualanCatalog(forceRefresh) {
   const res = await callApi({ action: 'getJualanCatalog' });
   state.jualanCatalogLoaded = true;
   if (res && res.status === 'success') {
-    if (res.header) {
-      state.jualanHeader = {
-        title: res.header.title || DEFAULT_JUALAN_PAGE_TITLE,
-        subtitle: res.header.subtitle || DEFAULT_JUALAN_PAGE_SUBTITLE
-      };
-      localStorage.setItem('easrama_jualan_header', JSON.stringify(state.jualanHeader));
-    }
+    if (res.header) saveHeaderToLocal(res.header);
     if (Array.isArray(res.items)) {
       state.jualanItems = res.items;
       sessionStorage.setItem('easrama_jualan_items', JSON.stringify(state.jualanItems));
@@ -131,14 +145,12 @@ async function fetchJualanCatalog(forceRefresh) {
     if (state.currentTab === 'jualan') renderCurrentTab();
   }
 
-  const buyer = getAutoBuyerProfile();
-  if (buyer.hasProfile) {
-    fetchUserJualanOrders();
-  }
-
   const activePass = getActiveJualanAdminPass();
   if (activePass) {
     fetchAdminJualanOrders();
+  } else {
+    const buyer = getAutoBuyerProfile();
+    if (buyer.hasProfile) fetchUserJualanOrders();
   }
 }
 
@@ -160,13 +172,7 @@ async function fetchAdminJualanOrders() {
   if (!activePass) return;
   const res = await callApi({ action: 'adminGetOrders', adminPass: activePass });
   if (res && res.status === 'success') {
-    if (res.header) {
-      state.jualanHeader = {
-        title: res.header.title || DEFAULT_JUALAN_PAGE_TITLE,
-        subtitle: res.header.subtitle || DEFAULT_JUALAN_PAGE_SUBTITLE
-      };
-      localStorage.setItem('easrama_jualan_header', JSON.stringify(state.jualanHeader));
-    }
+    if (res.header) saveHeaderToLocal(res.header);
     if (Array.isArray(res.items)) {
       state.jualanItems = res.items;
       sessionStorage.setItem('easrama_jualan_items', JSON.stringify(state.jualanItems));
@@ -188,6 +194,9 @@ function setJualanSubView(viewName) {
   }
 }
 
+// ============================================================
+// LOG MASUK ADMIN JUALAN (SELEPAS LOGIN, PAPARAN USER DI-HIDE)
+// ============================================================
 function openJualanAdminLoginModal() {
   openModal(`
     <div class="space-y-3 text-center">
@@ -202,7 +211,7 @@ function openJualanAdminLoginModal() {
 
       <div>
         <h3 class="text-base font-extrabold text-blue-950">Log Masuk Admin Jualan</h3>
-        <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan Admin Jualan untuk mengurus SKU, mengedit produk &amp; menyemak pesanan <strong>sORDER</strong>.</p>
+        <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan Admin Jualan untuk membuka paparan pengurusan <strong>sJUAL</strong>, <strong>QR TnG</strong> &amp; <strong>sORDER</strong>.</p>
       </div>
 
       <input
@@ -214,7 +223,7 @@ function openJualanAdminLoginModal() {
       />
 
       <button id="btn-login-jualan-admin" onclick="submitJualanAdminLogin()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
-        <i data-lucide="log-in" class="w-4 h-4"></i> Buka Database Jualan
+        <i data-lucide="log-in" class="w-4 h-4"></i> Buka Panel Admin Jualan
       </button>
     </div>
   `);
@@ -242,13 +251,7 @@ async function submitJualanAdminLogin() {
   if (res && res.status === 'success') {
     state.jualanAdminPass = pass;
     sessionStorage.setItem('easrama_jualan_admin_pass', pass);
-    if (res.header) {
-      state.jualanHeader = {
-        title: res.header.title || DEFAULT_JUALAN_PAGE_TITLE,
-        subtitle: res.header.subtitle || DEFAULT_JUALAN_PAGE_SUBTITLE
-      };
-      localStorage.setItem('easrama_jualan_header', JSON.stringify(state.jualanHeader));
-    }
+    if (res.header) saveHeaderToLocal(res.header);
     if (Array.isArray(res.items)) {
       state.jualanItems = res.items;
       sessionStorage.setItem('easrama_jualan_items', JSON.stringify(state.jualanItems));
@@ -263,7 +266,7 @@ async function submitJualanAdminLogin() {
   } else {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = `<i data-lucide="log-in" class="w-4 h-4"></i> Buka Database Jualan`;
+      btn.innerHTML = `<i data-lucide="log-in" class="w-4 h-4"></i> Buka Panel Admin Jualan`;
       lucide.createIcons();
     }
     showToast(res?.message || "Kata laluan Admin Jualan salah!");
@@ -277,6 +280,136 @@ function logoutJualanAdmin() {
   sessionStorage.removeItem('easrama_jualan_admin_pass');
   renderCurrentTab();
   showToast("Sesi Admin Jualan telah dikunci.");
+}
+
+// ============================================================
+// TETAPAN QR TOUCH 'N GO (TnG) & TAJUK JUALAN OLEH ADMIN
+// ============================================================
+function openAdminTngQrModal() {
+  ensureJualanState();
+  const activePass = getActiveJualanAdminPass();
+  if (!activePass) {
+    openJualanAdminLoginModal();
+    return;
+  }
+
+  state.pendingTngQrBase64 = null;
+  const curQr = state.jualanHeader.tngQrBase64 || '';
+  const curName = state.jualanHeader.tngAccountName || '';
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-blue-950">Tetapan QR Touch 'n Go (TnG)</h3>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <p class="text-[11px] text-slate-600 leading-relaxed">
+        Muat naik kod QR DuitNow / Touch 'n Go eWallet rasmi. QR ini akan dipaparkan kepada pengguna selepas menekan <strong>Sahkan &amp; Buat Bayaran</strong>.
+      </p>
+
+      <div class="space-y-2.5">
+        <div>
+          <label class="text-[11px] font-bold text-slate-700 block mb-1">Nama Akaun / Penerima TnG</label>
+          <input id="tng-acc-name-input" type="text" value="${String(curName).replace(/"/g, '&quot;')}" placeholder="Cth: KOPERASI KV KERIAN / WARDEN ASRAMA" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600" />
+        </div>
+
+        <div>
+          <label class="text-[11px] font-bold text-slate-700 block mb-1">Gambar Kod QR TnG (Dari Galeri / Fail)</label>
+          <div class="flex flex-col items-center gap-2.5 bg-blue-50/50 p-3 rounded-2xl border border-blue-100">
+            <div id="tng-qr-preview-box" class="w-40 h-40 rounded-2xl bg-white border border-blue-200 flex items-center justify-center overflow-hidden p-1.5">
+              ${curQr
+                ? `<img src="${curQr}" alt="QR TnG" class="w-full h-full object-contain" />`
+                : `<div class="text-center text-slate-400 space-y-1"><i data-lucide="qr-code" class="w-8 h-8 mx-auto text-blue-300"></i><p class="text-[10px]">Tiada QR TnG</p></div>`}
+            </div>
+            <input id="tng-qr-file-input" type="file" accept="image/*" onchange="handleTngQrFileSelect(this)" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700" />
+          </div>
+        </div>
+
+        <button id="btn-save-tng-qr" onclick="submitAdminSaveTngQr()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
+          <i data-lucide="save" class="w-4 h-4"></i> Simpan Kod QR TnG
+        </button>
+      </div>
+    </div>
+  `);
+}
+
+function handleTngQrFileSelect(input) {
+  ensureJualanState();
+  const file = input.files && input.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      const maxDim = 320;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const compressed = canvas.toDataURL('image/png', 0.9);
+      state.pendingTngQrBase64 = compressed;
+
+      const box = document.getElementById('tng-qr-preview-box');
+      if (box) {
+        box.innerHTML = `<img src="${compressed}" alt="Pratonton QR TnG" class="w-full h-full object-contain" />`;
+      }
+      showToast("Kod QR TnG sedia disimpan.");
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+async function submitAdminSaveTngQr() {
+  ensureJualanState();
+  const activePass = getActiveJualanAdminPass();
+  if (!activePass) return;
+
+  const accName = (document.getElementById('tng-acc-name-input')?.value || '').trim();
+  const qrToSave = state.pendingTngQrBase64 !== null ? state.pendingTngQrBase64 : (state.jualanHeader.tngQrBase64 || '');
+
+  const btn = document.getElementById('btn-save-tng-qr');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menyimpan QR TnG...</span>`;
+  }
+
+  const res = await callApi({
+    action: 'adminSaveTngQr',
+    adminPass: activePass,
+    tngQrBase64: qrToSave,
+    tngAccountName: accName
+  });
+
+  if (res && res.status === 'success') {
+    state.pendingTngQrBase64 = null;
+    if (res.header) saveHeaderToLocal(res.header);
+    closeModal();
+    renderCurrentTab();
+    showToast(res.message || "Kod QR TnG disimpan.");
+  } else {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `<i data-lucide="save" class="w-4 h-4"></i> Simpan Kod QR TnG`;
+      lucide.createIcons();
+    }
+    showToast(res?.message || "Gagal menyimpan QR TnG.");
+  }
 }
 
 function openAdminEditJualanHeaderModal() {
@@ -338,8 +471,7 @@ async function submitAdminSaveJualanHeader() {
   });
 
   if (res && res.status === 'success') {
-    state.jualanHeader = res.header || { title, subtitle };
-    localStorage.setItem('easrama_jualan_header', JSON.stringify(state.jualanHeader));
+    if (res.header) saveHeaderToLocal(res.header);
     closeModal();
     renderCurrentTab();
     showToast(res.message || "Teks paparan jualan dikemas kini.");
@@ -720,6 +852,21 @@ async function updateAdminOrderStatus(rowNumber, newStatus) {
   }
 }
 
+function viewReceiptImageModal(receiptUrl, orderNo) {
+  openModal(`
+    <div class="space-y-3 text-center">
+      <div class="flex items-center justify-between">
+        <span class="text-[10px] font-extrabold bg-blue-900 text-white px-2.5 py-0.5 rounded-full">RESIT TnG • ${orderNo}</span>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div class="rounded-2xl overflow-hidden border border-blue-200 bg-slate-50">
+        <img src="${receiptUrl}" alt="Resit Bayaran TnG" class="w-full max-h-[60vh] object-contain mx-auto" />
+      </div>
+      <button onclick="closeModal()" class="w-full py-2.5 bg-blue-600 text-white text-xs font-extrabold rounded-xl">Tutup</button>
+    </div>
+  `);
+}
+
 function confirmDeleteJualItem(rowNumber, sku, itemName) {
   openModal(`
     <div class="text-center space-y-3">
@@ -767,7 +914,7 @@ async function deleteAdminJualItem(rowNumber) {
 }
 
 // ============================================================
-// PENGURUSAN TROLI & CHECKOUT PENGGUNA
+// PENGURUSAN TROLI, CHECKOUT & BAYARAN QR TOUCH 'N GO (TnG)
 // ============================================================
 function getJualanTotalSummary() {
   ensureJualanState();
@@ -843,7 +990,6 @@ function clearJualanCart(reopenCartModal) {
   if (reopenCartModal) closeModal();
 }
 
-// Paparan Modal Troli (Edit kuantiti / padam item sebelum hantar pesanan)
 function openJualanCartModal() {
   ensureJualanState();
   const items = Array.isArray(state.jualanItems) ? state.jualanItems : [];
@@ -1008,10 +1154,156 @@ function openJualanCheckoutModal() {
       </div>
 
       <button id="btn-submit-jualan-order" onclick="submitJualanOrder()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
-        <i data-lucide="credit-card" class="w-4 h-4"></i> Sahkan &amp; Buat Bayaran
+        <i data-lucide="qr-code" class="w-4 h-4"></i> Sahkan &amp; Buat Bayaran
       </button>
     </div>
   `);
+}
+
+function openTngPaymentQrModal(orderNo, totalAmountFormatted, buyerInfoText) {
+  ensureJualanState();
+  state.pendingUserReceiptBase64 = '';
+  const qrImg = state.jualanHeader.tngQrBase64 || '';
+  const accName = state.jualanHeader.tngAccountName || 'KOPERASI / ASRAMA KV KERIAN';
+
+  openModal(`
+    <div class="space-y-3 text-center">
+      <div class="flex items-center justify-between">
+        <span class="text-[10px] font-extrabold bg-blue-900 text-white px-2.5 py-0.5 rounded-full">${orderNo}</span>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <div>
+        <span class="text-[10px] font-extrabold bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded-full">BAYARAN TOUCH 'N GO (TnG)</span>
+        <h3 class="text-base font-extrabold text-blue-950 mt-1">Imbas QR TnG Untuk Bayaran</h3>
+        <p class="text-[11px] text-slate-500 mt-0.5">${buyerInfoText}</p>
+      </div>
+
+      <div class="p-3 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-800 text-white">
+        <p class="text-[10px] uppercase tracking-wider text-blue-100 font-bold">Jumlah Perlu Dibayar</p>
+        <p class="text-xl font-extrabold mt-0.5">${totalAmountFormatted}</p>
+        <p class="text-[10px] text-blue-100 mt-0.5">Rujukan Bayaran: <strong>${orderNo}</strong></p>
+      </div>
+
+      <div class="p-3 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-2">
+        <p class="text-[11px] font-extrabold text-blue-950">${accName}</p>
+        ${qrImg ? `
+          <div class="w-48 h-48 mx-auto rounded-2xl bg-white p-2 border border-blue-200 shadow-xs flex items-center justify-center overflow-hidden">
+            <img src="${qrImg}" alt="QR Code Touch n Go" class="w-full h-full object-contain" />
+          </div>
+          <a href="${qrImg}" download="QR-TnG-${orderNo}.png" class="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-blue-700 bg-white border border-blue-200 px-3.5 py-1.5 rounded-xl shadow-2xs">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> Simpan Gambar QR TnG
+          </a>
+        ` : `
+          <div class="py-6 px-3 rounded-xl bg-white border border-blue-100 text-xs text-slate-500 space-y-1">
+            <i data-lucide="qr-code" class="w-8 h-8 text-blue-300 mx-auto"></i>
+            <p class="font-bold text-slate-700">Kod QR TnG belum dimuat naik oleh Admin.</p>
+            <p class="text-[10px]">Sila rujuk pihak koperasi / warden asrama dengan nombor pesanan <strong>${orderNo}</strong>.</p>
+          </div>
+        `}
+      </div>
+
+      <!-- MUAT NAIK BUKTI RESIT BAYARAN TnG -->
+      <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-left space-y-2">
+        <label class="text-[11px] font-extrabold text-blue-950 block">Muat Naik Resit Bayaran TnG (Pilihan / Selepas Bayar):</label>
+        <input id="user-tng-receipt-file" type="file" accept="image/*" onchange="handleUserReceiptFileSelect(this)" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-600 file:text-white" />
+        <div id="user-receipt-preview-wrap" class="hidden"></div>
+        <button id="btn-upload-user-receipt" onclick="submitUserOrderReceipt('${orderNo}')" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-1.5">
+          <i data-lucide="upload" class="w-4 h-4"></i> Hantar Bukti Bayaran TnG
+        </button>
+      </div>
+
+      <button onclick="closeModal()" class="w-full py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl">
+        Tutup &amp; Lihat Pesanan Saya
+      </button>
+    </div>
+  `);
+}
+
+function handleUserReceiptFileSelect(input) {
+  ensureJualanState();
+  const file = input.files && input.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      const maxDim = 320;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const compressed = canvas.toDataURL('image/jpeg', 0.72);
+      state.pendingUserReceiptBase64 = compressed;
+
+      const wrap = document.getElementById('user-receipt-preview-wrap');
+      if (wrap) {
+        wrap.innerHTML = `<img src="${compressed}" alt="Pratonton Resit" class="h-24 rounded-xl border border-blue-200 object-contain" />`;
+        wrap.classList.remove('hidden');
+      }
+      showToast("Resit TnG sedia untuk dihantar.");
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+async function submitUserOrderReceipt(orderNo) {
+  ensureJualanState();
+  const buyer = getAutoBuyerProfile();
+  if (!buyer.hasProfile) {
+    showToast("Sila log masuk terlebih dahulu.");
+    return;
+  }
+  if (!state.pendingUserReceiptBase64) {
+    showToast("Sila pilih gambar resit bayaran TnG dari galeri terlebih dahulu.");
+    return;
+  }
+
+  const btn = document.getElementById('btn-upload-user-receipt');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menghantar Resit...</span>`;
+  }
+
+  const res = await callApi({
+    action: 'userUploadOrderReceipt',
+    nama: buyer.nama,
+    orderNo,
+    receiptBase64: state.pendingUserReceiptBase64
+  });
+
+  if (res && res.status === 'success') {
+    state.pendingUserReceiptBase64 = '';
+    if (Array.isArray(res.userOrders)) {
+      state.userJualanOrders = res.userOrders;
+      sessionStorage.setItem('easrama_user_jualan_orders', JSON.stringify(state.userJualanOrders));
+    }
+    closeModal();
+    renderCurrentTab();
+    showToast(res.message || "Resit bayaran TnG berjaya dihantar!");
+  } else {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `<i data-lucide="upload" class="w-4 h-4"></i> Hantar Bukti Bayaran TnG`;
+      lucide.createIcons();
+    }
+    showToast(res?.message || "Gagal menghantar resit bayaran.");
+  }
 }
 
 async function submitJualanOrder() {
@@ -1048,7 +1340,7 @@ async function submitJualanOrder() {
   const btn = document.getElementById('btn-submit-jualan-order');
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Memproses Pesanan &amp; Bayaran...</span>`;
+    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Mengesahkan Pesanan...</span>`;
   }
 
   const res = await callApi({
@@ -1060,6 +1352,7 @@ async function submitJualanOrder() {
   });
 
   if (res && res.status === 'success') {
+    if (res.header) saveHeaderToLocal(res.header);
     if (Array.isArray(res.items)) {
       state.jualanItems = res.items;
       sessionStorage.setItem('easrama_jualan_items', JSON.stringify(state.jualanItems));
@@ -1078,48 +1371,15 @@ async function submitJualanOrder() {
     renderCurrentTab();
 
     const confirmedOrderNo = res.orderNo || 'ORD-BARU';
-    const confirmedDate = res.tarikhTempah || '';
-
-    openModal(`
-      <div class="space-y-3 text-center">
-        <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
-          <i data-lucide="check-circle-2" class="w-6 h-6"></i>
-        </div>
-        <div>
-          <span class="text-[10px] font-extrabold bg-blue-900 text-white px-3 py-0.5 rounded-full">NO. PESANAN: ${confirmedOrderNo}</span>
-          <h3 class="text-base font-extrabold text-blue-950 mt-1.5">Pesanan Disahkan</h3>
-          ${confirmedDate ? `<p class="text-[10px] text-slate-400">Tarikh &amp; Masa: ${confirmedDate}</p>` : ''}
-          <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-            Pesanan bagi <strong>${buyer.nama}</strong> (${buyer.kelas} • ${buyer.dorm}) berjumlah <strong>${formatRM(summary.totalAmount)}</strong> telah direkodkan.
-          </p>
-        </div>
-
-        <div class="p-3 rounded-2xl bg-blue-50 border border-blue-100 text-left text-xs space-y-1">
-          ${orders.map(o => `
-            <div class="flex justify-between gap-2">
-              <span class="text-slate-700">${o.item} (${o.qty}x)</span>
-              <span class="font-bold text-blue-950">${formatRM(o.harga * o.qty)}</span>
-            </div>
-          `).join('')}
-          <div class="pt-1.5 border-t border-blue-200 flex justify-between font-extrabold text-blue-950">
-            <span>Jumlah Perlu Dibayar</span>
-            <span class="text-blue-700">${formatRM(summary.totalAmount)}</span>
-          </div>
-        </div>
-
-        <p class="text-[11px] text-slate-500 leading-snug">
-          Anda boleh melihat detail atau mengedit kuantiti pesanan ini dalam tab <strong>Pesanan Saya</strong> selagi belum selesai.
-        </p>
-
-        <button onclick="closeModal()" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow">
-          Lihat Pesanan Saya
-        </button>
-      </div>
-    `);
+    openTngPaymentQrModal(
+      confirmedOrderNo,
+      formatRM(summary.totalAmount),
+      `${buyer.nama} (${buyer.kelas} • ${buyer.dorm})`
+    );
   } else {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = `<i data-lucide="credit-card" class="w-4 h-4"></i> Sahkan &amp; Buat Bayaran`;
+      btn.innerHTML = `<i data-lucide="qr-code" class="w-4 h-4"></i> Sahkan &amp; Buat Bayaran`;
       lucide.createIcons();
     }
     showToast(res?.message || "Gagal memproses pesanan.");
@@ -1168,6 +1428,10 @@ function openUserEditOrderItemModal(rowNumber) {
           Pesanan ini telah ditanda <strong>SELESAI</strong> pada ${target.tarikhSelesai || '-'} dan tidak boleh diubah lagi.
         </div>
       ` : `
+        <button onclick="openTngPaymentQrModal('${target.orderNo}', '${formatRM(target.harga * target.qty)}', '${String(target.nama).replace(/'/g, "\\'")} (${target.kelas} • ${target.dorm})')" class="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-extrabold rounded-xl flex items-center justify-center gap-1.5">
+          <i data-lucide="qr-code" class="w-4 h-4"></i> Papar QR TnG &amp; Muat Naik Resit
+        </button>
+
         <div class="space-y-2">
           <label class="text-[11px] font-bold text-slate-700 block">Ubah Kuantiti (QTY) — Maksimum: ${maxAllowedQty}</label>
           <input
@@ -1250,288 +1514,77 @@ async function submitUserOrderItemUpdate(rowNumber, forcedQty) {
 }
 
 // ============================================================
-// PAPARAN UTAMA TAB JUALAN (GRID 2 KOLUM + TROLI + PESANAN SAYA)
+// PAPARAN UTAMA TAB JUALAN:
+// 1. JIKA ADMIN LOGIN -> PAPARAN USER DI-HIDEKAN SEPENUHNYA
+// 2. JIKA USER BIASA -> PAPARAN GRID 2 KOLUM + TROLI + PESANAN SAYA
 // ============================================================
 function renderJualan(container) {
   ensureJualanState();
   const items = Array.isArray(state.jualanItems) ? state.jualanItems : [];
-  const cart = state.jualanCart || {};
-  const activeCat = state.jualanCategoryFilter || 'SEMUA';
-  const searchQ = (state.jualanSearchQuery || '').trim().toLowerCase();
-
-  const categories = ['SEMUA', ...Array.from(new Set(items.map(i => i.katagori).filter(Boolean)))];
-
-  const filtered = items.filter(item => {
-    if (activeCat !== 'SEMUA' && item.katagori !== activeCat) return false;
-    if (searchQ) {
-      const hay = `${item.sku || ''} ${item.barcode || ''} ${item.item || ''} ${item.katagori || ''} ${item.penerangan || ''}`.toLowerCase();
-      if (!hay.includes(searchQ)) return false;
-    }
-    return true;
-  });
-
-  const summary = getJualanTotalSummary();
   const isJualanAdmin = Boolean(getActiveJualanAdminPass());
   const orders = Array.isArray(state.jualanOrders) ? state.jualanOrders : [];
-  const userOrders = Array.isArray(state.userJualanOrders) ? state.userJualanOrders : [];
-  const buyer = getAutoBuyerProfile();
-  const subView = state.jualanSubView || 'KATALOG';
 
   const pageTitle = state.jualanHeader.title || DEFAULT_JUALAN_PAGE_TITLE;
   const pageSubtitle = state.jualanHeader.subtitle || DEFAULT_JUALAN_PAGE_SUBTITLE;
 
-  const lowStockCount = items.filter(i => Number(i.qty || 0) < 5).length;
-  const totalSalesRevenue = orders.reduce((acc, o) => acc + (Number(o.harga || 0) * Number(o.qty || 0)), 0);
-  const pendingOrdersCount = orders.filter(o => String(o.status || '').toUpperCase() !== 'SELESAI').length;
+  // ==========================================================
+  // MOD ADMIN JUALAN (SEMUA PAPARAN USER DISEMBUNYIKAN)
+  // ==========================================================
+  if (isJualanAdmin) {
+    const lowStockCount = items.filter(i => Number(i.qty || 0) < 5).length;
+    const totalSalesRevenue = orders.reduce((acc, o) => acc + (Number(o.harga || 0) * Number(o.qty || 0)), 0);
+    const pendingOrdersCount = orders.filter(o => String(o.status || '').toUpperCase() !== 'SELESAI').length;
 
-  const orderFilter = state.jualanOrderFilter || 'SEMUA';
-  const filteredOrders = orders.filter(o => {
-    const st = String(o.status || 'DITEMPAH').toUpperCase();
-    if (orderFilter === 'DITEMPAH') return st !== 'SELESAI';
-    if (orderFilter === 'SELESAI') return st === 'SELESAI';
-    return true;
-  });
+    const orderFilter = state.jualanOrderFilter || 'SEMUA';
+    const filteredOrders = orders.filter(o => {
+      const st = String(o.status || 'DITEMPAH').toUpperCase();
+      if (orderFilter === 'DITEMPAH') return st !== 'SELESAI';
+      if (orderFilter === 'SELESAI') return st === 'SELESAI';
+      return true;
+    });
 
-  // Paparan Katalog Grid 2 Kolum (Kemas walaupun banyak produk)
-  const catalogSectionHtml = `
-    <div class="ios-card p-3 space-y-2 border border-blue-100">
-      <div class="relative">
-        <input
-          type="text"
-          value="${String(state.jualanSearchQuery || '').replace(/"/g, '&quot;')}"
-          oninput="setJualanSearchQuery(this.value)"
-          placeholder="Cari nama produk, SKU atau barcode..."
-          class="w-full pl-9 pr-3 py-2 rounded-xl border border-blue-200 bg-blue-50/40 text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-600 focus:bg-white"
-        />
-        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
-      </div>
+    const hasTngQr = Boolean(state.jualanHeader.tngQrBase64);
 
-      <div class="flex gap-1.5 overflow-x-auto pb-0.5">
-        ${categories.map(cat => {
-          const isSel = activeCat === cat;
-          return `
-            <button onclick="setJualanCategoryFilter('${String(cat).replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold whitespace-nowrap transition ${
-              isSel
-                ? 'bg-blue-600 text-white shadow-2xs'
-                : 'bg-blue-50 text-blue-800 border border-blue-100 hover:bg-blue-100'
-            }">
-              ${cat}
+    container.innerHTML = `
+      <div class="rounded-3xl bg-gradient-to-br from-blue-800 via-blue-900 to-blue-950 p-4 text-white shadow-md relative overflow-hidden">
+        <div class="relative z-10 flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <span class="text-[9px] font-extrabold uppercase tracking-wider bg-amber-400 text-blue-950 px-2.5 py-0.5 rounded-full">
+              MOD ADMIN JUALAN AKTIF
+            </span>
+            <h2 class="text-base font-extrabold mt-1.5">${pageTitle}</h2>
+            <p class="text-[11px] text-blue-100 mt-0.5 leading-snug">
+              Urus katalog produk (sJUAL), tetapan QR TnG &amp; semak rekod pesanan (sORDER).
+            </p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="fetchAdminJualanOrders()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center transition" title="Segar Semula">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-white"></i>
             </button>
-          `;
-        }).join('')}
-      </div>
-    </div>
-
-    ${filtered.length === 0 ? `
-      <div class="ios-card p-6 text-center space-y-1 border border-blue-100">
-        <p class="text-xs font-bold text-slate-600">
-          ${items.length === 0 ? 'Belum ada item jualan dalam sJUAL.' : 'Tiada peralatan ditemui untuk carian atau katagori ini.'}
-        </p>
-        ${items.length > 0 ? `
-          <button onclick="setJualanCategoryFilter('SEMUA'); setJualanSearchQuery('');" class="text-[11px] font-extrabold text-blue-600 hover:underline pt-1">
-            Papar Semua Peralatan
-          </button>
-        ` : ''}
-      </div>
-    ` : `
-      <!-- GRID 2 KOLUM PADAT SUPAYA TIDAK SERABUT APABILA BANYAK PRODUK -->
-      <div class="grid grid-cols-2 gap-2.5">
-        ${filtered.map((item, idx) => {
-          const itemKey = item.id || `${item.item}__${idx}`;
-          const qtySelected = Math.max(0, parseInt(cart[itemKey] || 0, 10));
-          const stockQty = Math.max(0, parseInt(item.qty || 0, 10));
-          return `
-            <div class="ios-card p-2.5 flex flex-col justify-between border ${qtySelected > 0 ? 'border-blue-500 ring-1 ring-blue-200' : 'border-blue-100'} space-y-2">
-              <div class="space-y-1.5">
-                <div class="relative w-full h-24 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center overflow-hidden">
-                  ${item.gambar
-                    ? `<img src="${item.gambar}" alt="${String(item.item).replace(/"/g, '&quot;')}" class="w-full h-full object-cover" />`
-                    : `<i data-lucide="shopping-bag" class="w-7 h-7 text-blue-300"></i>`}
-                  <span class="absolute top-1.5 left-1.5 text-[8px] font-extrabold px-1.5 py-0.5 rounded-md ${
-                    stockQty > 0 ? 'bg-white/95 text-emerald-700 shadow-2xs' : 'bg-rose-600 text-white'
-                  }">
-                    ${stockQty > 0 ? `Stok: ${stockQty}` : 'Habis'}
-                  </span>
-                </div>
-
-                <div>
-                  <span class="text-[8px] font-extrabold uppercase text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
-                    ${item.katagori || 'UMUM'}
-                  </span>
-                  <h3 class="text-xs font-extrabold text-blue-950 leading-snug line-clamp-2 mt-1">${item.item}</h3>
-                  <p class="text-[10px] text-slate-500 line-clamp-1 mt-0.5">${item.penerangan || '-'}</p>
-                </div>
-              </div>
-
-              <div class="space-y-1.5 pt-1 border-t border-slate-100">
-                <p class="text-xs font-extrabold text-blue-700">${formatRM(item.harga)}</p>
-
-                ${qtySelected === 0 ? `
-                  <button onclick="updateJualanQty('${String(itemKey).replace(/'/g, "\\'")}', 1, ${stockQty}, false)" ${stockQty <= 0 ? 'disabled' : ''} class="w-full py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1 active:scale-95 transition">
-                    <i data-lucide="shopping-cart" class="w-3.5 h-3.5"></i> + Troli
-                  </button>
-                ` : `
-                  <div class="flex items-center justify-between bg-blue-50 rounded-xl p-1 border border-blue-200">
-                    <button onclick="updateJualanQty('${String(itemKey).replace(/'/g, "\\'")}', -1, ${stockQty}, false)" class="w-6 h-6 rounded-lg bg-white text-blue-900 font-extrabold text-xs flex items-center justify-center shadow-2xs">
-                      -
-                    </button>
-                    <span class="text-xs font-extrabold text-blue-950">${qtySelected}</span>
-                    <button onclick="updateJualanQty('${String(itemKey).replace(/'/g, "\\'")}', 1, ${stockQty}, false)" class="w-6 h-6 rounded-lg bg-blue-600 text-white font-extrabold text-xs flex items-center justify-center">
-                      +
-                    </button>
-                  </div>
-                `}
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `}
-  `;
-
-  // Paparan "Pesanan Saya" (User boleh lihat detail & edit item yang di-order)
-  const myOrdersSectionHtml = `
-    <div class="ios-card p-4 space-y-3 border border-blue-100">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <h3 class="text-base font-extrabold text-blue-950">Pesanan Saya (sORDER)</h3>
-          <p class="text-[10px] text-slate-400">Lihat detail &amp; edit kuantiti item yang masih berstatus DITEMPAH</p>
-        </div>
-        <button onclick="fetchUserJualanOrders()" class="text-[11px] font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg flex items-center gap-1">
-          <i data-lucide="refresh-cw" class="w-3 h-3"></i>
-        </button>
-      </div>
-
-      ${!buyer.hasProfile ? `
-        <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-center space-y-2">
-          <p class="text-xs font-bold text-amber-900">Sila log masuk Portal Pelajar atau Portal Penjaga untuk melihat rekod pesanan anda.</p>
-          <div class="flex gap-2 justify-center">
-            <button onclick="switchTab('pelajar')" class="px-3 py-1.5 bg-blue-600 text-white text-[11px] font-bold rounded-xl">Portal Pelajar</button>
-            <button onclick="switchTab('penjaga')" class="px-3 py-1.5 bg-blue-800 text-white text-[11px] font-bold rounded-xl">Portal Penjaga</button>
+            <button onclick="logoutJualanAdmin()" class="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-extrabold flex items-center gap-1 transition">
+              <i data-lucide="lock" class="w-3.5 h-3.5"></i> Keluar Admin
+            </button>
           </div>
         </div>
-      ` : userOrders.length === 0 ? `
-        <div class="py-6 text-center space-y-2">
-          <p class="text-xs font-bold text-slate-500">Tiada rekod pesanan ditemui atas nama ${buyer.nama}.</p>
-          <button onclick="setJualanSubView('KATALOG')" class="text-xs font-extrabold text-blue-600 hover:underline">
-            Ke Katalog Jualan
+
+        <div class="relative z-10 mt-3 grid grid-cols-2 gap-1.5">
+          <button onclick="openDirectBarcodeScanModal()" class="py-2.5 px-2.5 bg-white text-blue-900 hover:bg-blue-50 font-extrabold text-[11px] rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
+            <i data-lucide="scan-barcode" class="w-4 h-4 shrink-0"></i> Scan Barcode
           </button>
-        </div>
-      ` : `
-        <div class="space-y-2.5">
-          ${userOrders.map(o => {
-            const isDone = String(o.status || '').toUpperCase() === 'SELESAI';
-            return `
-              <div class="p-3 rounded-2xl ${isDone ? 'bg-slate-50 border border-slate-200' : 'bg-blue-50/50 border border-blue-200'} text-xs space-y-1.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[10px] font-extrabold bg-blue-900 text-white px-2 py-0.5 rounded-full">${o.orderNo}</span>
-                  <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full ${isDone ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-800'}">
-                    ${o.status}
-                  </span>
-                </div>
-                <p class="font-extrabold text-blue-950">${o.item} <span class="text-[10px] font-semibold text-slate-500">(${o.sku})</span></p>
-                <div class="flex items-center justify-between text-[11px] text-slate-700">
-                  <span>QTY: <strong>${o.qty}</strong> × ${formatRM(o.harga)}</span>
-                  <span class="font-extrabold text-blue-700">${formatRM(o.harga * o.qty)}</span>
-                </div>
-                <p class="text-[10px] text-slate-400">Tarikh Tempah: ${o.tarikhTempah || '-'}</p>
-
-                <button onclick="openUserEditOrderItemModal(${o.rowNumber})" class="w-full py-1.5 ${isDone ? 'bg-white border border-slate-200 text-slate-700' : 'bg-blue-600 hover:bg-blue-700 text-white'} text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1 transition">
-                  <i data-lucide="${isDone ? 'eye' : 'pencil'}" class="w-3.5 h-3.5"></i>
-                  ${isDone ? 'Lihat Detail Pesanan' : 'Lihat Detail & Edit Item'}
-                </button>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      `}
-    </div>
-  `;
-
-  container.innerHTML = `
-    <div class="rounded-3xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-4 text-white shadow-md relative overflow-hidden">
-      <div class="relative z-10 flex items-start justify-between gap-2">
-        <div class="min-w-0">
-          <span class="text-[9px] font-extrabold uppercase tracking-wider bg-white/15 border border-white/25 px-2.5 py-0.5 rounded-full">
-            KEDAI PERALATAN ASRAMA
-          </span>
-          <h2 class="text-base font-extrabold mt-1.5">${pageTitle}</h2>
-          <p class="text-[11px] text-blue-100 mt-0.5 leading-snug">
-            ${pageSubtitle}
-          </p>
-        </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <!-- BUTTON TROLI DENGAN LENCANA BILANGAN ITEM -->
-          <button onclick="openJualanCartModal()" class="relative px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-blue-950 text-[10px] font-extrabold shadow-xs flex items-center gap-1 active:scale-95 transition">
-            <i data-lucide="shopping-cart" class="w-3.5 h-3.5"></i>
-            <span>Troli</span>
-            ${summary.totalQty > 0 ? `
-              <span class="bg-blue-950 text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded-full">${summary.totalQty}</span>
-            ` : ''}
+          <button onclick="openAdminAddJualItemModal('', null)" class="py-2.5 px-2.5 bg-blue-500 text-white hover:bg-blue-400 font-extrabold text-[11px] rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
+            <i data-lucide="upload" class="w-4 h-4 shrink-0"></i> Upload Produk
           </button>
-
-          ${isJualanAdmin ? `
-            <button onclick="logoutJualanAdmin()" class="px-2 py-1.5 rounded-xl bg-rose-500/90 hover:bg-rose-600 text-white text-[10px] font-extrabold flex items-center gap-1 transition" title="Kunci Admin Jualan">
-              <i data-lucide="lock" class="w-3.5 h-3.5"></i>
-            </button>
-          ` : `
-            <button onclick="openJualanAdminLoginModal()" class="px-2.5 py-1.5 rounded-xl bg-white text-blue-900 hover:bg-blue-50 text-[10px] font-extrabold shadow-xs flex items-center gap-1 active:scale-95 transition">
-              <i data-lucide="shield" class="w-3.5 h-3.5"></i> Admin
-            </button>
-          `}
-        </div>
-      </div>
-
-      <!-- TAB PENUKAR ANTARA KATALOG PRODUK & PESANAN SAYA -->
-      <div class="relative z-10 mt-3 grid grid-cols-2 gap-1.5 bg-white/10 p-1 rounded-2xl border border-white/15">
-        <button onclick="setJualanSubView('KATALOG')" class="py-1.5 rounded-xl text-[11px] font-extrabold transition ${
-          subView === 'KATALOG' ? 'bg-white text-blue-900 shadow-2xs' : 'text-blue-100 hover:text-white'
-        }">
-          Katalog Produk (${items.length})
-        </button>
-        <button onclick="setJualanSubView('PESANAN_SAYA')" class="py-1.5 rounded-xl text-[11px] font-extrabold transition ${
-          subView === 'PESANAN_SAYA' ? 'bg-white text-blue-900 shadow-2xs' : 'text-blue-100 hover:text-white'
-        }">
-          Pesanan Saya (${userOrders.length})
-        </button>
-      </div>
-
-      ${isJualanAdmin ? `
-        <div class="relative z-10 mt-2.5 grid grid-cols-3 gap-1.5">
-          <button onclick="openDirectBarcodeScanModal()" class="py-2 px-2 bg-white text-blue-900 hover:bg-blue-50 font-extrabold text-[10px] rounded-xl shadow flex items-center justify-center gap-1 active:scale-98 transition">
-            <i data-lucide="scan-barcode" class="w-3.5 h-3.5 shrink-0"></i> Scan Barcode
+          <button onclick="openAdminTngQrModal()" class="py-2 px-2.5 bg-amber-400 text-blue-950 hover:bg-amber-300 font-extrabold text-[11px] rounded-xl flex items-center justify-center gap-1.5 active:scale-98 transition">
+            <i data-lucide="qr-code" class="w-3.5 h-3.5 shrink-0"></i> ${hasTngQr ? 'Kemaskini QR TnG' : 'Upload QR TnG'}
           </button>
-          <button onclick="openAdminAddJualItemModal('', null)" class="py-2 px-2 bg-blue-500/50 border border-white/30 text-white hover:bg-blue-500/70 font-extrabold text-[10px] rounded-xl flex items-center justify-center gap-1 active:scale-98 transition">
-            <i data-lucide="upload" class="w-3.5 h-3.5 shrink-0"></i> Upload Produk
-          </button>
-          <button onclick="openAdminEditJualanHeaderModal()" class="py-2 px-2 bg-blue-500/40 border border-white/30 text-white hover:bg-blue-500/60 font-extrabold text-[10px] rounded-xl flex items-center justify-center gap-1 active:scale-98 transition">
-            <i data-lucide="pencil" class="w-3.5 h-3.5 shrink-0"></i> Edit Tajuk
-          </button>
-        </div>
-      ` : ''}
-    </div>
-
-    ${subView === 'PESANAN_SAYA' ? myOrdersSectionHtml : catalogSectionHtml}
-
-    ${summary.totalQty > 0 ? `
-      <div class="ios-card p-3.5 border border-blue-300 bg-blue-950 text-white flex items-center justify-between gap-2 shadow-lg">
-        <div>
-          <p class="text-[10px] font-bold text-blue-200">TROLI: ${summary.totalQty} ITEM</p>
-          <p class="text-sm font-extrabold text-white">${formatRM(summary.totalAmount)}</p>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <button onclick="openJualanCartModal()" class="px-3 py-2 bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold rounded-xl flex items-center gap-1">
-            <i data-lucide="shopping-cart" class="w-3.5 h-3.5"></i> Troli
-          </button>
-          <button onclick="openJualanCheckoutModal()" class="px-3.5 py-2 bg-blue-500 hover:bg-blue-400 text-white text-xs font-extrabold rounded-xl shadow flex items-center gap-1">
-            Hantar Pesanan
+          <button onclick="openAdminEditJualanHeaderModal()" class="py-2 px-2.5 bg-white/15 border border-white/25 text-white hover:bg-white/25 font-extrabold text-[11px] rounded-xl flex items-center justify-center gap-1.5 active:scale-98 transition">
+            <i data-lucide="pencil" class="w-3.5 h-3.5 shrink-0"></i> Edit Tajuk &amp; Info
           </button>
         </div>
       </div>
-    ` : ''}
 
-    ${isJualanAdmin ? `
-      <div class="ios-card p-3.5 border border-blue-200 bg-white space-y-2.5">
+      <!-- RINGKASAN METRIK ADMIN -->
+      <div class="ios-card p-3.5 border border-blue-200 bg-white">
         <div class="grid grid-cols-3 gap-2 text-center">
           <div class="p-2.5 rounded-2xl bg-blue-50 border border-blue-100">
             <p class="text-xs font-extrabold text-blue-950">${items.length}</p>
@@ -1543,11 +1596,12 @@ function renderJualan(container) {
           </div>
           <div class="p-2.5 rounded-2xl bg-blue-50 border border-blue-100">
             <p class="text-xs font-extrabold text-blue-700">${formatRM(totalSalesRevenue)}</p>
-            <p class="text-[9px] font-bold text-slate-500 mt-0.5">Jumlah Pesanan</p>
+            <p class="text-[9px] font-bold text-slate-500 mt-0.5">Jumlah Jualan</p>
           </div>
         </div>
       </div>
 
+      <!-- DATABASE PRODUK sJUAL -->
       <div class="ios-card p-4 space-y-3 border border-blue-200 bg-white">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -1611,6 +1665,7 @@ function renderJualan(container) {
         `}
       </div>
 
+      <!-- DATABASE PESANAN sORDER -->
       <div class="ios-card p-4 space-y-2.5 border border-blue-100">
         <div class="flex items-center justify-between gap-2">
           <div>
@@ -1653,6 +1708,12 @@ function renderJualan(container) {
               <p class="font-extrabold text-blue-950">${o.nama} <span class="text-[11px] font-semibold text-slate-500">(${o.dorm} • ${o.kelas})</span></p>
               <p class="text-[11px] text-slate-700"><strong>${o.item}</strong> — QTY: <strong>${o.qty}</strong> • Jumlah: <strong>${formatRM(o.harga * o.qty)}</strong></p>
 
+              ${o.resitBayaran ? `
+                <button onclick="viewReceiptImageModal('${o.resitBayaran}', '${o.orderNo}')" class="w-full py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1">
+                  <i data-lucide="image" class="w-3.5 h-3.5"></i> Lihat Bukti Resit TnG
+                </button>
+              ` : ''}
+
               <div class="text-[10px] text-slate-500 bg-white p-2 rounded-xl border border-slate-100 space-y-0.5">
                 <p><strong>Tarikh Tempah:</strong> ${o.tarikhTempah || '-'}</p>
                 ${isDone ? `
@@ -1675,6 +1736,244 @@ function renderJualan(container) {
             </div>
           `;
         }).join('')}
+      </div>
+    `;
+    return;
+  }
+
+  // ==========================================================
+  // MOD PENGGUNA BIASA (KATALOG GRID 2 KOLUM + TROLI + PESANAN SAYA)
+  // ==========================================================
+  const cart = state.jualanCart || {};
+  const activeCat = state.jualanCategoryFilter || 'SEMUA';
+  const searchQ = (state.jualanSearchQuery || '').trim().toLowerCase();
+
+  const categories = ['SEMUA', ...Array.from(new Set(items.map(i => i.katagori).filter(Boolean)))];
+
+  const filtered = items.filter(item => {
+    if (activeCat !== 'SEMUA' && item.katagori !== activeCat) return false;
+    if (searchQ) {
+      const hay = `${item.sku || ''} ${item.barcode || ''} ${item.item || ''} ${item.katagori || ''} ${item.penerangan || ''}`.toLowerCase();
+      if (!hay.includes(searchQ)) return false;
+    }
+    return true;
+  });
+
+  const summary = getJualanTotalSummary();
+  const userOrders = Array.isArray(state.userJualanOrders) ? state.userJualanOrders : [];
+  const buyer = getAutoBuyerProfile();
+  const subView = state.jualanSubView || 'KATALOG';
+
+  const catalogSectionHtml = `
+    <div class="ios-card p-3 space-y-2 border border-blue-100">
+      <div class="relative">
+        <input
+          type="text"
+          value="${String(state.jualanSearchQuery || '').replace(/"/g, '&quot;')}"
+          oninput="setJualanSearchQuery(this.value)"
+          placeholder="Cari nama produk, SKU atau barcode..."
+          class="w-full pl-9 pr-3 py-2 rounded-xl border border-blue-200 bg-blue-50/40 text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-600 focus:bg-white"
+        />
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
+      </div>
+
+      <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+        ${categories.map(cat => {
+          const isSel = activeCat === cat;
+          return `
+            <button onclick="setJualanCategoryFilter('${String(cat).replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold whitespace-nowrap transition ${
+              isSel
+                ? 'bg-blue-600 text-white shadow-2xs'
+                : 'bg-blue-50 text-blue-800 border border-blue-100 hover:bg-blue-100'
+            }">
+              ${cat}
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </div>
+
+    ${filtered.length === 0 ? `
+      <div class="ios-card p-6 text-center space-y-1 border border-blue-100">
+        <p class="text-xs font-bold text-slate-600">
+          ${items.length === 0 ? 'Belum ada item jualan dalam sJUAL.' : 'Tiada peralatan ditemui untuk carian atau katagori ini.'}
+        </p>
+        ${items.length > 0 ? `
+          <button onclick="setJualanCategoryFilter('SEMUA'); setJualanSearchQuery('');" class="text-[11px] font-extrabold text-blue-600 hover:underline pt-1">
+            Papar Semua Peralatan
+          </button>
+        ` : ''}
+      </div>
+    ` : `
+      <div class="grid grid-cols-2 gap-2.5">
+        ${filtered.map((item, idx) => {
+          const itemKey = item.id || `${item.item}__${idx}`;
+          const qtySelected = Math.max(0, parseInt(cart[itemKey] || 0, 10));
+          const stockQty = Math.max(0, parseInt(item.qty || 0, 10));
+          return `
+            <div class="ios-card p-2.5 flex flex-col justify-between border ${qtySelected > 0 ? 'border-blue-500 ring-1 ring-blue-200' : 'border-blue-100'} space-y-2">
+              <div class="space-y-1.5">
+                <div class="relative w-full h-24 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center overflow-hidden">
+                  ${item.gambar
+                    ? `<img src="${item.gambar}" alt="${String(item.item).replace(/"/g, '&quot;')}" class="w-full h-full object-cover" />`
+                    : `<i data-lucide="shopping-bag" class="w-7 h-7 text-blue-300"></i>`}
+                  <span class="absolute top-1.5 left-1.5 text-[8px] font-extrabold px-1.5 py-0.5 rounded-md ${
+                    stockQty > 0 ? 'bg-white/95 text-emerald-700 shadow-2xs' : 'bg-rose-600 text-white'
+                  }">
+                    ${stockQty > 0 ? `Stok: ${stockQty}` : 'Habis'}
+                  </span>
+                </div>
+
+                <div>
+                  <span class="text-[8px] font-extrabold uppercase text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                    ${item.katagori || 'UMUM'}
+                  </span>
+                  <h3 class="text-xs font-extrabold text-blue-950 leading-snug line-clamp-2 mt-1">${item.item}</h3>
+                  <p class="text-[10px] text-slate-500 line-clamp-1 mt-0.5">${item.penerangan || '-'}</p>
+                </div>
+              </div>
+
+              <div class="space-y-1.5 pt-1 border-t border-slate-100">
+                <p class="text-xs font-extrabold text-blue-700">${formatRM(item.harga)}</p>
+
+                ${qtySelected === 0 ? `
+                  <button onclick="updateJualanQty('${String(itemKey).replace(/'/g, "\\'")}', 1, ${stockQty}, false)" ${stockQty <= 0 ? 'disabled' : ''} class="w-full py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1 active:scale-95 transition">
+                    <i data-lucide="shopping-cart" class="w-3.5 h-3.5"></i> + Troli
+                  </button>
+                ` : `
+                  <div class="flex items-center justify-between bg-blue-50 rounded-xl p-1 border border-blue-200">
+                    <button onclick="updateJualanQty('${String(itemKey).replace(/'/g, "\\'")}', -1, ${stockQty}, false)" class="w-6 h-6 rounded-lg bg-white text-blue-900 font-extrabold text-xs flex items-center justify-center shadow-2xs">
+                      -
+                    </button>
+                    <span class="text-xs font-extrabold text-blue-950">${qtySelected}</span>
+                    <button onclick="updateJualanQty('${String(itemKey).replace(/'/g, "\\'")}', 1, ${stockQty}, false)" class="w-6 h-6 rounded-lg bg-blue-600 text-white font-extrabold text-xs flex items-center justify-center">
+                      +
+                    </button>
+                  </div>
+                `}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `}
+  `;
+
+  const myOrdersSectionHtml = `
+    <div class="ios-card p-4 space-y-3 border border-blue-100">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-extrabold text-blue-950">Pesanan Saya (sORDER)</h3>
+          <p class="text-[10px] text-slate-400">Papar QR TnG bayaran, muat naik resit &amp; edit kuantiti</p>
+        </div>
+        <button onclick="fetchUserJualanOrders()" class="text-[11px] font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg flex items-center gap-1">
+          <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+        </button>
+      </div>
+
+      ${!buyer.hasProfile ? `
+        <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-center space-y-2">
+          <p class="text-xs font-bold text-amber-900">Sila log masuk Portal Pelajar atau Portal Penjaga untuk melihat rekod pesanan anda.</p>
+          <div class="flex gap-2 justify-center">
+            <button onclick="switchTab('pelajar')" class="px-3 py-1.5 bg-blue-600 text-white text-[11px] font-bold rounded-xl">Portal Pelajar</button>
+            <button onclick="switchTab('penjaga')" class="px-3 py-1.5 bg-blue-800 text-white text-[11px] font-bold rounded-xl">Portal Penjaga</button>
+          </div>
+        </div>
+      ` : userOrders.length === 0 ? `
+        <div class="py-6 text-center space-y-2">
+          <p class="text-xs font-bold text-slate-500">Tiada rekod pesanan ditemui atas nama ${buyer.nama}.</p>
+          <button onclick="setJualanSubView('KATALOG')" class="text-xs font-extrabold text-blue-600 hover:underline">
+            Ke Katalog Jualan
+          </button>
+        </div>
+      ` : `
+        <div class="space-y-2.5">
+          ${userOrders.map(o => {
+            const isDone = String(o.status || '').toUpperCase() === 'SELESAI';
+            return `
+              <div class="p-3 rounded-2xl ${isDone ? 'bg-slate-50 border border-slate-200' : 'bg-blue-50/50 border border-blue-200'} text-xs space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[10px] font-extrabold bg-blue-900 text-white px-2 py-0.5 rounded-full">${o.orderNo}</span>
+                  <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full ${isDone ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-800'}">
+                    ${o.status}
+                  </span>
+                </div>
+                <p class="font-extrabold text-blue-950">${o.item} <span class="text-[10px] font-semibold text-slate-500">(${o.sku})</span></p>
+                <div class="flex items-center justify-between text-[11px] text-slate-700">
+                  <span>QTY: <strong>${o.qty}</strong> × ${formatRM(o.harga)}</span>
+                  <span class="font-extrabold text-blue-700">${formatRM(o.harga * o.qty)}</span>
+                </div>
+                <p class="text-[10px] text-slate-400">Tarikh Tempah: ${o.tarikhTempah || '-'}</p>
+
+                <button onclick="openUserEditOrderItemModal(${o.rowNumber})" class="w-full py-1.5 ${isDone ? 'bg-white border border-slate-200 text-slate-700' : 'bg-blue-600 hover:bg-blue-700 text-white'} text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1 transition">
+                  <i data-lucide="${isDone ? 'eye' : 'qr-code'}" class="w-3.5 h-3.5"></i>
+                  ${isDone ? 'Lihat Detail Pesanan' : 'QR TnG Bayaran & Edit Item'}
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    </div>
+  `;
+
+  container.innerHTML = `
+    <div class="rounded-3xl bg-gradient-to-br from-blue-700 via-blue-800 to-blue-950 p-4 text-white shadow-md relative overflow-hidden">
+      <div class="relative z-10 flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <span class="text-[9px] font-extrabold uppercase tracking-wider bg-white/15 border border-white/25 px-2.5 py-0.5 rounded-full">
+            KEDAI PERALATAN ASRAMA
+          </span>
+          <h2 class="text-base font-extrabold mt-1.5">${pageTitle}</h2>
+          <p class="text-[11px] text-blue-100 mt-0.5 leading-snug">
+            ${pageSubtitle}
+          </p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button onclick="openJualanCartModal()" class="relative px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-blue-950 text-[10px] font-extrabold shadow-xs flex items-center gap-1 active:scale-95 transition">
+            <i data-lucide="shopping-cart" class="w-3.5 h-3.5"></i>
+            <span>Troli</span>
+            ${summary.totalQty > 0 ? `
+              <span class="bg-blue-950 text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded-full">${summary.totalQty}</span>
+            ` : ''}
+          </button>
+
+          <button onclick="openJualanAdminLoginModal()" class="px-2.5 py-1.5 rounded-xl bg-white text-blue-900 hover:bg-blue-50 text-[10px] font-extrabold shadow-xs flex items-center gap-1 active:scale-95 transition">
+            <i data-lucide="shield" class="w-3.5 h-3.5"></i> Admin
+          </button>
+        </div>
+      </div>
+
+      <div class="relative z-10 mt-3 grid grid-cols-2 gap-1.5 bg-white/10 p-1 rounded-2xl border border-white/15">
+        <button onclick="setJualanSubView('KATALOG')" class="py-1.5 rounded-xl text-[11px] font-extrabold transition ${
+          subView === 'KATALOG' ? 'bg-white text-blue-900 shadow-2xs' : 'text-blue-100 hover:text-white'
+        }">
+          Katalog Produk (${items.length})
+        </button>
+        <button onclick="setJualanSubView('PESANAN_SAYA')" class="py-1.5 rounded-xl text-[11px] font-extrabold transition ${
+          subView === 'PESANAN_SAYA' ? 'bg-white text-blue-900 shadow-2xs' : 'text-blue-100 hover:text-white'
+        }">
+          Pesanan Saya (${userOrders.length})
+        </button>
+      </div>
+    </div>
+
+    ${subView === 'PESANAN_SAYA' ? myOrdersSectionHtml : catalogSectionHtml}
+
+    ${summary.totalQty > 0 ? `
+      <div class="ios-card p-3.5 border border-blue-300 bg-blue-950 text-white flex items-center justify-between gap-2 shadow-lg">
+        <div>
+          <p class="text-[10px] font-bold text-blue-200">TROLI: ${summary.totalQty} ITEM</p>
+          <p class="text-sm font-extrabold text-white">${formatRM(summary.totalAmount)}</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button onclick="openJualanCartModal()" class="px-3 py-2 bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold rounded-xl flex items-center gap-1">
+            <i data-lucide="shopping-cart" class="w-3.5 h-3.5"></i> Troli
+          </button>
+          <button onclick="openJualanCheckoutModal()" class="px-3.5 py-2 bg-blue-500 hover:bg-blue-400 text-white text-xs font-extrabold rounded-xl shadow flex items-center gap-1">
+            Hantar Pesanan
+          </button>
+        </div>
       </div>
     ` : ''}
   `;
