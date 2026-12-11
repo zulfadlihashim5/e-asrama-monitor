@@ -1,10 +1,11 @@
 // ============================================================
 // MODUL BERASINGAN: JUALAN PERALATAN ASRAMA (sJUAL, sORDER, sSEJARAH_JUALAN & sIKLAN)
-// Fail: jualan.js
+// Fail: jualan.js (Paparan Terpisah Pesanan & Stok + Penapis Pantas + Tukar Password Admin)
 // ============================================================
 
 const DEFAULT_JUALAN_PAGE_TITLE = "Jualan Peralatan Asrama";
 const DEFAULT_JUALAN_PAGE_SUBTITLE = "Pilih peralatan asrama dan hantar pesanan.";
+const ADMIN_STOCK_PAGE_SIZE = 15;
 
 function ensureJualanState() {
   if (typeof state === 'undefined') {
@@ -53,14 +54,29 @@ function ensureJualanState() {
   if (state.jualanOrderFilter === undefined) {
     state.jualanOrderFilter = 'SEMUA';
   }
+  if (state.jualanOrderSearchQuery === undefined) {
+    state.jualanOrderSearchQuery = '';
+  }
+  if (state.jualanAdminStockSearch === undefined) {
+    state.jualanAdminStockSearch = '';
+  }
+  if (state.jualanAdminStockStatusFilter === undefined) {
+    state.jualanAdminStockStatusFilter = 'SEMUA'; // 'SEMUA' | 'RENDAH' | 'HABIS'
+  }
+  if (state.jualanAdminStockCatFilter === undefined) {
+    state.jualanAdminStockCatFilter = 'SEMUA';
+  }
+  if (state.jualanAdminStockLimit === undefined) {
+    state.jualanAdminStockLimit = ADMIN_STOCK_PAGE_SIZE;
+  }
   if (state.jualanSubView === undefined) {
     state.jualanSubView = 'KATALOG';
   }
   if (state.jualanAdminTab === undefined) {
-    state.jualanAdminTab = 'OPERASI'; // 'OPERASI' | 'SEJARAH' | 'IKLAN'
+    state.jualanAdminTab = 'PESANAN'; // 'PESANAN' | 'STOK' | 'SEJARAH' | 'IKLAN'
   }
   if (state.jualanHistoryPeriod === undefined) {
-    state.jualanHistoryPeriod = 'ALL'; // 'WEEKLY' | 'MONTHLY' | 'YEARLY' | 'ALL'
+    state.jualanHistoryPeriod = 'ALL';
   }
   if (state.jualanHistoryMonth === undefined) {
     state.jualanHistoryMonth = new Date().getMonth() + 1;
@@ -282,7 +298,8 @@ function setJualanSubView(viewName) {
 
 function setJualanAdminTab(tabName) {
   ensureJualanState();
-  state.jualanAdminTab = tabName || 'OPERASI';
+  state.jualanAdminTab = tabName || 'PESANAN';
+  state.jualanAdminStockLimit = ADMIN_STOCK_PAGE_SIZE;
   renderCurrentTab();
   if (state.jualanAdminTab === 'SEJARAH') {
     fetchAdminSalesAnalytics();
@@ -297,8 +314,41 @@ function setJualanHistoryFilter(period, monthVal, yearVal) {
   fetchAdminSalesAnalytics();
 }
 
+function setAdminStockSearch(q) {
+  ensureJualanState();
+  state.jualanAdminStockSearch = q || '';
+  state.jualanAdminStockLimit = ADMIN_STOCK_PAGE_SIZE;
+  renderCurrentTab();
+}
+
+function setAdminStockStatusFilter(st) {
+  ensureJualanState();
+  state.jualanAdminStockStatusFilter = st || 'SEMUA';
+  state.jualanAdminStockLimit = ADMIN_STOCK_PAGE_SIZE;
+  renderCurrentTab();
+}
+
+function setAdminStockCatFilter(cat) {
+  ensureJualanState();
+  state.jualanAdminStockCatFilter = cat || 'SEMUA';
+  state.jualanAdminStockLimit = ADMIN_STOCK_PAGE_SIZE;
+  renderCurrentTab();
+}
+
+function loadMoreAdminStockItems() {
+  ensureJualanState();
+  state.jualanAdminStockLimit = Number(state.jualanAdminStockLimit || ADMIN_STOCK_PAGE_SIZE) + ADMIN_STOCK_PAGE_SIZE;
+  renderCurrentTab();
+}
+
+function setJualanOrderSearchQuery(q) {
+  ensureJualanState();
+  state.jualanOrderSearchQuery = q || '';
+  renderCurrentTab();
+}
+
 // ============================================================
-// LOG MASUK ADMIN JUALAN
+// LOG MASUK & TUKAR KATA LALUAN ADMIN JUALAN
 // ============================================================
 function openJualanAdminLoginModal() {
   openModal(`
@@ -314,7 +364,7 @@ function openJualanAdminLoginModal() {
 
       <div>
         <h3 class="text-base font-extrabold text-blue-950">Log Masuk Admin Jualan</h3>
-        <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan Admin Jualan untuk mengurus perniagaan, harga kos, sejarah jualan &amp; iklan.</p>
+        <p class="text-xs text-slate-500 mt-1">Masukkan kata laluan Admin Jualan untuk mengurus pesanan, stok, sejarah jualan &amp; iklan.</p>
       </div>
 
       <input
@@ -383,6 +433,95 @@ async function submitJualanAdminLogin() {
   }
 }
 
+function openAdminChangeJualanPasswordModal() {
+  ensureJualanState();
+  const activePass = getActiveJualanAdminPass();
+  if (!activePass) {
+    openJualanAdminLoginModal();
+    return;
+  }
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-blue-950">Tukar Password Admin Jualan</h3>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <p class="text-[11px] text-slate-500 leading-relaxed">
+        Kata laluan baharu akan disulitkan (SHA-256) dan disimpan terus dalam <strong>sTETAPAN</strong>.
+      </p>
+
+      <div class="space-y-2.5">
+        <div>
+          <label class="text-[11px] font-bold text-slate-700 block mb-1">Kata Laluan Semasa</label>
+          <input id="jual-old-pass" type="password" placeholder="Masukkan kata laluan semasa" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold focus:outline-none focus:border-blue-600" />
+        </div>
+
+        <div>
+          <label class="text-[11px] font-bold text-slate-700 block mb-1">Kata Laluan Baharu (Min. 4 Aksara)</label>
+          <input id="jual-new-pass" type="password" placeholder="Masukkan kata laluan baharu" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold focus:outline-none focus:border-blue-600" />
+        </div>
+
+        <div>
+          <label class="text-[11px] font-bold text-slate-700 block mb-1">Sahkan Kata Laluan Baharu</label>
+          <input id="jual-confirm-pass" type="password" onkeydown="if(event.key==='Enter') submitAdminChangeJualanPassword()" placeholder="Taip semula kata laluan baharu" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold focus:outline-none focus:border-blue-600" />
+        </div>
+
+        <button id="btn-change-jual-pass" onclick="submitAdminChangeJualanPassword()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-1.5 active:scale-98 transition">
+          <i data-lucide="key-round" class="w-4 h-4"></i> Simpan Kata Laluan Baharu
+        </button>
+      </div>
+    </div>
+  `);
+}
+
+async function submitAdminChangeJualanPassword() {
+  ensureJualanState();
+  const oldPass = (document.getElementById('jual-old-pass')?.value || '').trim();
+  const newPass = (document.getElementById('jual-new-pass')?.value || '').trim();
+  const confirmPass = (document.getElementById('jual-confirm-pass')?.value || '').trim();
+
+  if (!oldPass || !newPass) {
+    showToast("Sila lengkapkan kata laluan semasa dan kata laluan baharu.");
+    return;
+  }
+  if (newPass.length < 4) {
+    showToast("Kata laluan baharu mestilah sekurang-kurangnya 4 aksara.");
+    return;
+  }
+  if (newPass !== confirmPass) {
+    showToast("Pengesahan kata laluan baharu tidak sepadan.");
+    return;
+  }
+
+  const btn = document.getElementById('btn-change-jual-pass');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Mengemas kini...</span>`;
+  }
+
+  const res = await callApi({
+    action: 'adminChangeJualanPassword',
+    oldPass,
+    newPass
+  });
+
+  if (res && res.status === 'success') {
+    state.jualanAdminPass = newPass;
+    sessionStorage.setItem('easrama_jualan_admin_pass', newPass);
+    closeModal();
+    showToast(res.message || "Kata laluan Admin Jualan berjaya ditukar!");
+  } else {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `<i data-lucide="key-round" class="w-4 h-4"></i> Simpan Kata Laluan Baharu`;
+      lucide.createIcons();
+    }
+    showToast(res?.message || "Gagal menukar kata laluan Admin.");
+  }
+}
+
 function logoutJualanAdmin() {
   ensureJualanState();
   stopJualanBarcodeScanner();
@@ -415,9 +554,10 @@ function openAdminTngQrModal() {
         <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
 
-      <p class="text-[11px] text-slate-600 leading-relaxed">
-        Muat naik kod QR DuitNow / Touch 'n Go eWallet rasmi. QR ini akan dipaparkan kepada pengguna selepas menekan <strong>Sahkan &amp; Buat Bayaran</strong>.
-      </p>
+      <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[10px] text-blue-900 space-y-0.5">
+        <p class="font-extrabold">Panduan Saiz Gambar QR TnG:</p>
+        <p>• Dimensi disyorkan: <strong>400 × 400 px</strong> (Nisbah <strong>1:1</strong> segi empat sama, auto-mampat &lt; 35 KB).</p>
+      </div>
 
       <div class="space-y-2.5">
         <div>
@@ -426,7 +566,7 @@ function openAdminTngQrModal() {
         </div>
 
         <div>
-          <label class="text-[11px] font-bold text-slate-700 block mb-1">Gambar Kod QR TnG (Dari Galeri / Fail)</label>
+          <label class="text-[11px] font-bold text-slate-700 block mb-1">Gambar Kod QR TnG (400 × 400 px • 1:1)</label>
           <div class="flex flex-col items-center gap-2.5 bg-blue-50/50 p-3 rounded-2xl border border-blue-100">
             <div id="tng-qr-preview-box" class="w-40 h-40 rounded-2xl bg-white border border-blue-200 flex items-center justify-center overflow-hidden p-1.5">
               ${curQr
@@ -605,7 +745,7 @@ async function submitAdminSaveJualanHeader() {
 }
 
 // ============================================================
-// KALKULATOR HARGA JUALAN AUTOMATIK: KOS * (1 + MARGIN% / 100)
+// TAMBAH / EDIT PRODUK & QUICK RESTOCK ADMIN
 // ============================================================
 function recalculateJualanSellingPrice() {
   const kosEl = document.getElementById('jual-add-harga-kos');
@@ -622,6 +762,67 @@ function recalculateJualanSellingPrice() {
   jualEl.value = sellingPrice.toFixed(2);
   if (profitInfoEl) {
     profitInfoEl.innerHTML = `Harga Jualan Pembeli: <strong>${formatRM(sellingPrice)}</strong> • Untung Bersih: <strong class="text-emerald-700">${formatRM(profitUnit)} / unit (${pct}%)</strong>`;
+  }
+}
+
+function openQuickRestockItemModal(sku, itemName, currentQty) {
+  ensureJualanState();
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <span class="text-[10px] font-extrabold bg-blue-900 text-white px-2.5 py-0.5 rounded-full">${sku}</span>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div>
+        <h3 class="text-base font-extrabold text-blue-950">Tambah Stok Pantas (Restock)</h3>
+        <p class="text-xs text-slate-600 mt-0.5"><strong>${itemName}</strong> • Baki semasa: <strong>${currentQty} unit</strong></p>
+      </div>
+      <div>
+        <label class="text-[11px] font-bold text-slate-700 block mb-1">Bilangan Unit Masuk (+QTY)</label>
+        <input id="quick-restock-qty-input" type="number" min="1" value="10" onkeydown="if(event.key==='Enter') submitQuickRestockItem('${sku}')" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-xs font-extrabold text-blue-950" />
+      </div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <button type="button" onclick="document.getElementById('quick-restock-qty-input').value=5" class="py-1.5 bg-blue-50 text-blue-800 rounded-lg text-xs font-bold">+5</button>
+        <button type="button" onclick="document.getElementById('quick-restock-qty-input').value=10" class="py-1.5 bg-blue-50 text-blue-800 rounded-lg text-xs font-bold">+10</button>
+        <button type="button" onclick="document.getElementById('quick-restock-qty-input').value=20" class="py-1.5 bg-blue-50 text-blue-800 rounded-lg text-xs font-bold">+20</button>
+      </div>
+      <button id="btn-submit-quick-restock" onclick="submitQuickRestockItem('${sku}')" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow">
+        Tambah Stok Sekarang
+      </button>
+    </div>
+  `);
+}
+
+async function submitQuickRestockItem(sku) {
+  ensureJualanState();
+  const activePass = getActiveJualanAdminPass();
+  if (!activePass) return;
+  const addQty = Math.max(1, parseInt(document.getElementById('quick-restock-qty-input')?.value || '1', 10) || 1);
+
+  const btn = document.getElementById('btn-submit-quick-restock');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${getSpinnerSvg("w-4 h-4 text-white")} <span>Menambah stok...</span>`;
+  }
+
+  const res = await callApi({
+    action: 'adminQuickRestockBarcode',
+    adminPass: activePass,
+    code: sku,
+    addQty
+  });
+
+  if (res && res.status === 'success') {
+    if (Array.isArray(res.items)) {
+      state.jualanItems = res.items;
+      sessionStorage.setItem('easrama_jualan_items', JSON.stringify(state.jualanItems));
+    }
+    closeModal();
+    renderCurrentTab();
+    showToast(res.message || "Stok berjaya ditambah!");
+  } else {
+    closeModal();
+    showToast(res?.message || "Gagal menambah stok.");
   }
 }
 
@@ -712,7 +913,6 @@ function openAdminAddJualItemModal(prefillBarcode, editItemObj) {
           <input id="jual-add-item" type="text" value="${activeData ? String(activeData.item).replace(/"/g, '&quot;') : ''}" placeholder="Cth: Set Cadar Asrama" class="w-full px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600" />
         </div>
 
-        <!-- MAKLUMAT SULIT PERNIAGAAN (TIDAK DIPAPARKAN KEPADA PEMBELI) -->
         <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
           <div class="flex items-center justify-between">
             <span class="text-[10px] font-extrabold text-slate-700 uppercase">Maklumat Dalaman Perniagaan (Sulit Admin)</span>
@@ -767,16 +967,19 @@ function openAdminAddJualItemModal(prefillBarcode, editItemObj) {
         </div>
 
         <div>
-          <label class="text-[11px] font-bold text-slate-700 block mb-1">GAMBAR PRODUK (Disimpan dalam Sheet sJUAL)</label>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-[11px] font-bold text-slate-700">GAMBAR PRODUK</label>
+            <span class="text-[9px] font-extrabold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">Saiz Disyorkan: 500×500 px (1:1 • &lt;40KB)</span>
+          </div>
           <div class="flex items-center gap-2.5 bg-blue-50/50 p-2.5 rounded-2xl border border-blue-100">
             <div id="jual-img-preview-box" class="w-14 h-14 rounded-xl bg-white border border-blue-200 flex items-center justify-center overflow-hidden shrink-0">
               ${activeData && activeData.gambar
                 ? `<img src="${activeData.gambar}" alt="Produk" class="w-full h-full object-cover" />`
                 : `<i data-lucide="image" class="w-5 h-5 text-blue-400"></i>`}
             </div>
-            <div class="flex-1 space-y-1.5">
+            <div class="flex-1 space-y-1">
               <input id="jual-add-image-file" type="file" accept="image/*" onchange="handleJualanImageSelect(this)" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700" />
-              <p class="text-[10px] text-slate-400">${isEditMode ? 'Biarkan kosong jika kekalkan gambar sedia ada.' : 'Pilih gambar dari galeri atau fail telefon.'}</p>
+              <p class="text-[10px] text-slate-500">Nisbah <strong>1:1 (Segi Empat Sama)</strong>. Sistem auto-mampatkan gambar supaya pantas dimuatkan dalam <strong>sJUAL</strong>.</p>
             </div>
           </div>
         </div>
@@ -826,7 +1029,7 @@ function handleJualanImageSelect(input) {
       if (previewBox) {
         previewBox.innerHTML = `<img src="${compressed}" alt="Pratonton Produk" class="w-full h-full object-cover" />`;
       }
-      showToast("Gambar produk sedia untuk dimuat naik.");
+      showToast("Gambar produk dimampatkan & sedia dimuat naik.");
     };
     img.src = e.target.result;
   };
@@ -1099,7 +1302,7 @@ async function deleteAdminJualItem(rowNumber) {
 }
 
 // ============================================================
-// PENGURUSAN RUANG IKLAN OLEH ADMIN (UPLOAD GAMBAR / LINK WEB / DRIVE)
+// PENGURUSAN RUANG IKLAN OLEH ADMIN
 // ============================================================
 function handleAdminAdImageSelect(input) {
   ensureJualanState();
@@ -1744,9 +1947,6 @@ async function submitJualanOrder() {
   }
 }
 
-// ============================================================
-// USER LIHAT DETAIL, EDIT & DELETE ITEM YANG MASIH 'MENUNGGU BAYARAN'
-// ============================================================
 function confirmUserDeleteOrderItem(rowNumber, orderNo, itemName) {
   openModal(`
     <div class="text-center space-y-3">
@@ -1925,7 +2125,7 @@ async function submitUserOrderItemUpdate(rowNumber, forcedQty) {
 }
 
 // ============================================================
-// PAPARAN UTAMA TAB JUALAN (ADMIN PANEL vs PAPARAN PEMBELI)
+// PAPARAN UTAMA TAB JUALAN (4 TAB TERPISAH ADMIN: PESANAN | STOK | SEJARAH | IKLAN)
 // ============================================================
 function renderJualan(container) {
   ensureJualanState();
@@ -1937,31 +2137,274 @@ function renderJualan(container) {
   const pageTitle = state.jualanHeader.title || DEFAULT_JUALAN_PAGE_TITLE;
   const pageSubtitle = state.jualanHeader.subtitle || DEFAULT_JUALAN_PAGE_SUBTITLE;
 
-  // ==========================================================
-  // 1) MOD ADMIN JUALAN (OPERASI + BUTTON SEJARAH + URUS IKLAN)
-  // ==========================================================
   if (isJualanAdmin) {
-    const lowStockCount = items.filter(i => Number(i.qty || 0) < 5).length;
-    const totalSalesRevenue = orders.reduce((acc, o) => acc + (Number(o.harga || 0) * Number(o.qty || 0)), 0);
+    const lowStockCount = items.filter(i => Number(i.qty || 0) > 0 && Number(i.qty || 0) < 5).length;
+    const outOfStockCount = items.filter(i => Number(i.qty || 0) === 0).length;
     const reviewCount = orders.filter(o => String(o.status || '').toUpperCase() === 'SEMAKAN BAYARAN').length;
     const processingCount = orders.filter(o => String(o.status || '').toUpperCase() === 'ORDER DIPROSES').length;
     const doneCount = orders.filter(o => String(o.status || '').toUpperCase() === 'SELESAI').length;
 
-    const orderFilter = state.jualanOrderFilter || 'SEMUA';
-    const filteredOrders = orders.filter(o => {
-      const st = String(o.status || 'MENUNGGU BAYARAN').toUpperCase();
-      if (orderFilter === 'SEMAKAN') return st === 'SEMAKAN BAYARAN';
-      if (orderFilter === 'DIPROSES') return st === 'ORDER DIPROSES';
-      if (orderFilter === 'SELESAI') return st === 'SELESAI';
-      return true;
-    });
-
     const hasTngQr = Boolean(state.jualanHeader.tngQrBase64);
-    const adminTab = state.jualanAdminTab || 'OPERASI';
+    const adminTab = state.jualanAdminTab || 'PESANAN';
 
-    // Sub-Paparan B: BUTTON SEJARAH & ANALISIS JUALAN MINGGUAN / BULANAN / TAHUNAN
     let adminBodyHtml = '';
-    if (adminTab === 'SEJARAH') {
+
+    if (adminTab === 'PESANAN') {
+      const orderFilter = state.jualanOrderFilter || 'SEMUA';
+      const orderSearchQ = (state.jualanOrderSearchQuery || '').trim().toLowerCase();
+
+      const filteredOrders = orders.filter(o => {
+        const st = String(o.status || 'MENUNGGU BAYARAN').toUpperCase();
+        if (orderFilter === 'SEMAKAN' && st !== 'SEMAKAN BAYARAN') return false;
+        if (orderFilter === 'DIPROSES' && st !== 'ORDER DIPROSES') return false;
+        if (orderFilter === 'SELESAI' && st !== 'SELESAI') return false;
+        if (orderSearchQ) {
+          const hay = `${o.orderNo || ''} ${o.nama || ''} ${o.kelas || ''} ${o.dorm || ''} ${o.item || ''} ${o.sku || ''}`.toLowerCase();
+          if (!hay.includes(orderSearchQ)) return false;
+        }
+        return true;
+      });
+
+      adminBodyHtml = `
+        <div class="ios-card p-4 space-y-3 border border-blue-100 bg-white">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-extrabold text-blue-950">Semakan Pesanan (sORDER)</h3>
+              <p class="text-[10px] text-slate-400">Status SELESAI disimpan ke Sejarah &amp; auto-hide selepas 5 hari</p>
+            </div>
+            <span class="text-[10px] font-extrabold bg-blue-50 text-blue-700 px-2.5 py-0.5 rounded-full shrink-0">
+              ${filteredOrders.length} / ${orders.length}
+            </span>
+          </div>
+
+          <div class="relative">
+            <input
+              type="text"
+              value="${String(state.jualanOrderSearchQuery || '').replace(/"/g, '&quot;')}"
+              oninput="setJualanOrderSearchQuery(this.value)"
+              placeholder="Cari No. Order (ORD-...), nama pelajar atau item..."
+              class="w-full pl-9 pr-3 py-2 rounded-xl border border-blue-200 bg-blue-50/40 text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-600 focus:bg-white"
+            />
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
+          </div>
+
+          <div class="grid grid-cols-4 gap-1 bg-blue-50/80 p-1 rounded-2xl border border-blue-100">
+            <button onclick="setJualanOrderFilter('SEMUA')" class="py-1.5 rounded-xl text-[9px] font-extrabold transition ${orderFilter === 'SEMUA' ? 'bg-blue-600 text-white' : 'text-slate-600'}">
+              Semua (${orders.length})
+            </button>
+            <button onclick="setJualanOrderFilter('SEMAKAN')" class="py-1.5 rounded-xl text-[9px] font-extrabold transition ${orderFilter === 'SEMAKAN' ? 'bg-purple-600 text-white' : 'text-slate-600'}">
+              Semakan (${reviewCount})
+            </button>
+            <button onclick="setJualanOrderFilter('DIPROSES')" class="py-1.5 rounded-xl text-[9px] font-extrabold transition ${orderFilter === 'DIPROSES' ? 'bg-blue-600 text-white' : 'text-slate-600'}">
+              Diproses (${processingCount})
+            </button>
+            <button onclick="setJualanOrderFilter('SELESAI')" class="py-1.5 rounded-xl text-[9px] font-extrabold transition ${orderFilter === 'SELESAI' ? 'bg-emerald-600 text-white' : 'text-slate-600'}">
+              Selesai (${doneCount})
+            </button>
+          </div>
+
+          ${filteredOrders.length === 0 ? `
+            <p class="text-xs text-slate-400 text-center py-5">Tiada rekod pesanan untuk carian atau tapisan ini.</p>
+          ` : `
+            <div class="space-y-2.5">
+              ${filteredOrders.map(o => {
+                const stUpper = String(o.status || 'MENUNGGU BAYARAN').toUpperCase();
+                const badge = getOrderStatusBadgeInfo(stUpper);
+                return `
+                  <div class="p-3 rounded-2xl ${badge.cardCls} text-xs space-y-1.5">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-[10px] font-extrabold bg-blue-900 text-white px-2 py-0.5 rounded-full">${o.orderNo}</span>
+                        <span class="text-[10px] font-bold text-blue-800">${o.sku}</span>
+                      </div>
+                      <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full ${badge.cls}">
+                        ${badge.label}
+                      </span>
+                    </div>
+
+                    <p class="font-extrabold text-blue-950">${o.nama} <span class="text-[11px] font-semibold text-slate-500">(${o.dorm} • ${o.kelas})</span></p>
+                    <p class="text-[11px] text-slate-700"><strong>${o.item}</strong> — QTY: <strong>${o.qty}</strong> • Jumlah: <strong>${formatRM(o.harga * o.qty)}</strong></p>
+
+                    ${o.resitBayaran ? `
+                      <button onclick="viewReceiptImageModal('${o.resitBayaran}', '${o.orderNo}')" class="w-full py-1.5 bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-200 text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1">
+                        <i data-lucide="image" class="w-3.5 h-3.5"></i> Lihat Resit Bayaran TnG
+                      </button>
+                    ` : ''}
+
+                    <div class="text-[10px] text-slate-500 bg-white p-2 rounded-xl border border-slate-100 space-y-0.5">
+                      <p><strong>Tarikh Tempah:</strong> ${o.tarikhTempah || '-'}</p>
+                      ${stUpper === 'SELESAI' ? `
+                        <p class="text-emerald-700"><strong>Tarikh Selesai:</strong> ${o.tarikhSelesai || '-'} ${o.daysRemaining !== null ? `(Auto-hide dalam ${o.daysRemaining} hari)` : ''}</p>
+                      ` : ''}
+                      ${o.jejakPergerakan ? `<p class="text-[9px] text-slate-400">Jejak: ${o.jejakPergerakan}</p>` : ''}
+                    </div>
+
+                    ${o.rowNumber ? (
+                      stUpper === 'SEMAKAN BAYARAN' || stUpper === 'MENUNGGU BAYARAN' ? `
+                        <div class="grid grid-cols-2 gap-1.5">
+                          <button onclick="updateAdminOrderStatus(${o.rowNumber}, 'ORDER DIPROSES')" class="py-1.5 px-2 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-extrabold rounded-xl active:scale-95 transition">
+                            Sahkan Bayaran → Diproses
+                          </button>
+                          <button onclick="updateAdminOrderStatus(${o.rowNumber}, 'SELESAI')" class="py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold rounded-xl active:scale-95 transition">
+                            Terus Selesai
+                          </button>
+                        </div>
+                      ` : stUpper === 'ORDER DIPROSES' ? `
+                        <div class="grid grid-cols-2 gap-1.5">
+                          <button onclick="updateAdminOrderStatus(${o.rowNumber}, 'SELESAI')" class="py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold rounded-xl active:scale-95 transition">
+                            Tanda Selesai
+                          </button>
+                          <button onclick="updateAdminOrderStatus(${o.rowNumber}, 'SEMAKAN BAYARAN')" class="py-1.5 px-2 bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10px] font-bold rounded-xl active:scale-95 transition">
+                            Undur ke Semakan
+                          </button>
+                        </div>
+                      ` : `
+                        <button onclick="updateAdminOrderStatus(${o.rowNumber}, 'ORDER DIPROSES')" class="w-full py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold rounded-xl active:scale-95 transition">
+                          Edit Status: Kembalikan ke Order Diproses
+                        </button>
+                      `
+                    ) : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    } else if (adminTab === 'STOK') {
+      const stockSearchQ = (state.jualanAdminStockSearch || '').trim().toLowerCase();
+      const stockStatusFilter = state.jualanAdminStockStatusFilter || 'SEMUA';
+      const stockCatFilter = state.jualanAdminStockCatFilter || 'SEMUA';
+      const stockLimit = Number(state.jualanAdminStockLimit || ADMIN_STOCK_PAGE_SIZE);
+
+      const allCategories = ['SEMUA', ...Array.from(new Set(items.map(i => i.katagori).filter(Boolean)))];
+
+      const filteredStock = items.filter(it => {
+        const q = Number(it.qty || 0);
+        if (stockStatusFilter === 'RENDAH' && !(q > 0 && q < 5)) return false;
+        if (stockStatusFilter === 'HABIS' && q !== 0) return false;
+        if (stockCatFilter !== 'SEMUA' && it.katagori !== stockCatFilter) return false;
+        if (stockSearchQ) {
+          const hay = `${it.sku || ''} ${it.barcode || ''} ${it.item || ''} ${it.supplier || ''} ${it.namaPerniagaan || ''} ${it.katagori || ''}`.toLowerCase();
+          if (!hay.includes(stockSearchQ)) return false;
+        }
+        return true;
+      });
+
+      const visibleStock = filteredStock.slice(0, stockLimit);
+      const hasMoreStock = filteredStock.length > stockLimit;
+
+      adminBodyHtml = `
+        <div class="ios-card p-3.5 border border-blue-200 bg-white space-y-2.5">
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <button onclick="setAdminStockStatusFilter('SEMUA')" class="p-2 rounded-2xl border transition ${stockStatusFilter === 'SEMUA' ? 'bg-blue-600 text-white border-blue-600' : 'bg-blue-50 border-blue-100 text-blue-950'}">
+              <p class="text-xs font-extrabold">${items.length}</p>
+              <p class="text-[9px] font-bold opacity-85 mt-0.5">Semua SKU</p>
+            </button>
+            <button onclick="setAdminStockStatusFilter('RENDAH')" class="p-2 rounded-2xl border transition ${stockStatusFilter === 'RENDAH' ? 'bg-amber-500 text-white border-amber-500' : 'bg-amber-50 border-amber-200 text-amber-900'}">
+              <p class="text-xs font-extrabold">${lowStockCount}</p>
+              <p class="text-[9px] font-bold opacity-85 mt-0.5">Stok Rendah (&lt;5)</p>
+            </button>
+            <button onclick="setAdminStockStatusFilter('HABIS')" class="p-2 rounded-2xl border transition ${stockStatusFilter === 'HABIS' ? 'bg-rose-600 text-white border-rose-600' : 'bg-rose-50 border-rose-200 text-rose-800'}">
+              <p class="text-xs font-extrabold">${outOfStockCount}</p>
+              <p class="text-[9px] font-bold opacity-85 mt-0.5">Habis Stok (0)</p>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-3 gap-1.5">
+            <div class="col-span-2 relative">
+              <input
+                type="text"
+                value="${String(state.jualanAdminStockSearch || '').replace(/"/g, '&quot;')}"
+                oninput="setAdminStockSearch(this.value)"
+                placeholder="Cari item, SKU, barcode, supplier..."
+                class="w-full pl-8 pr-2.5 py-2 rounded-xl border border-blue-200 bg-blue-50/40 text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-600 focus:bg-white"
+              />
+              <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"></i>
+            </div>
+            <select onchange="setAdminStockCatFilter(this.value)" class="px-2 py-2 rounded-xl border border-blue-200 bg-white text-[11px] font-extrabold text-blue-950">
+              ${allCategories.map(c => `<option value="${String(c).replace(/"/g, '&quot;')}" ${stockCatFilter === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="ios-card p-4 space-y-3 border border-blue-200 bg-white">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-extrabold text-blue-950">Senarai Stok (${filteredStock.length})</h3>
+              <p class="text-[10px] text-slate-400">Menunjukkan ${visibleStock.length} daripada ${filteredStock.length} item</p>
+            </div>
+            <button onclick="openAdminAddJualItemModal('', null)" class="text-[11px] font-extrabold bg-blue-600 text-white px-3 py-1.5 rounded-xl shadow-2xs flex items-center gap-1 active:scale-95 transition shrink-0">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Item
+            </button>
+          </div>
+
+          ${visibleStock.length === 0 ? `
+            <div class="p-5 rounded-2xl bg-blue-50/50 border border-blue-100 text-center space-y-2">
+              <p class="text-xs font-bold text-slate-600">Tiada item stok ditemui untuk tapisan ini.</p>
+              ${items.length > 0 ? `
+                <button onclick="setAdminStockSearch(''); setAdminStockStatusFilter('SEMUA'); setAdminStockCatFilter('SEMUA');" class="text-xs font-extrabold text-blue-600 hover:underline">
+                  Reset Tapisan Stok
+                </button>
+              ` : ''}
+            </div>
+          ` : `
+            <div class="space-y-2">
+              ${visibleStock.map(dbItem => {
+                const qNum = Number(dbItem.qty || 0);
+                const isLow = qNum > 0 && qNum < 5;
+                const isOut = qNum === 0;
+                const kosNum = Number(dbItem.hargaKos || 0);
+                const pctNum = Number(dbItem.peratusKeuntungan || 0);
+                const profitUnit = Number((Number(dbItem.harga || 0) - kosNum).toFixed(2));
+                return `
+                  <div class="p-3 rounded-2xl ${isOut ? 'bg-rose-50/50 border border-rose-200' : 'bg-blue-50/40 border border-blue-100'} space-y-2 text-xs">
+                    <div class="flex items-start gap-2.5">
+                      <div class="w-12 h-12 rounded-xl bg-white border border-blue-200 flex items-center justify-center overflow-hidden shrink-0">
+                        ${dbItem.gambar
+                          ? `<img src="${dbItem.gambar}" alt="${String(dbItem.item).replace(/"/g, '&quot;')}" class="w-full h-full object-cover" />`
+                          : `<i data-lucide="package" class="w-5 h-5 text-blue-400"></i>`}
+                      </div>
+                      <div class="min-w-0 flex-1 space-y-0.5">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <span class="text-[9px] font-extrabold bg-blue-900 text-white px-2 py-0.5 rounded-full">${dbItem.sku}</span>
+                          <span class="text-[9px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">${dbItem.katagori}</span>
+                          <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full ${isOut ? 'bg-rose-600 text-white' : isLow ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}">QTY: ${dbItem.qty}</span>
+                        </div>
+                        <p class="font-extrabold text-blue-950">${dbItem.item} — <span class="text-blue-700">${formatRM(dbItem.harga)}</span></p>
+                        <p class="text-[10px] text-slate-600">
+                          Kos: <strong>${formatRM(kosNum)}</strong> • Untung: <strong class="text-emerald-700">${formatRM(profitUnit)} (${pctNum}%)</strong>
+                        </p>
+                        ${dbItem.supplier ? `<p class="text-[9px] text-slate-500">Supplier: ${dbItem.supplier}</p>` : ''}
+                      </div>
+                    </div>
+                    ${dbItem.rowNumber ? `
+                      <div class="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-blue-100/80">
+                        <button onclick="openQuickRestockItemModal('${String(dbItem.sku).replace(/'/g, "\\'")}', '${String(dbItem.item).replace(/'/g, "\\'")}', ${dbItem.qty})" class="py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1 active:scale-95 transition">
+                          <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i> Restock
+                        </button>
+                        <button onclick="openAdminEditJualItemModal(${dbItem.rowNumber})" class="py-1.5 px-2 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 active:scale-95 transition">
+                          <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                        </button>
+                        <button onclick="confirmDeleteJualItem(${dbItem.rowNumber}, '${String(dbItem.sku).replace(/'/g, "\\'")}', '${String(dbItem.item).replace(/'/g, "\\'")}')" class="py-1.5 px-2 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 active:scale-95 transition">
+                          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Padam
+                        </button>
+                      </div>
+                    ` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            ${hasMoreStock ? `
+              <button onclick="loadMoreAdminStockItems()" class="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-extrabold rounded-xl">
+                Papar Seterusnya (${filteredStock.length - visibleStock.length} baki item)
+              </button>
+            ` : ''}
+          `}
+        </div>
+      `;
+    } else if (adminTab === 'SEJARAH') {
       const analytics = state.jualanAnalytics || { records: [], summary: {}, topItems: [] };
       const sum = analytics.summary || { totalRevenue: 0, totalCost: 0, totalProfit: 0, totalUnits: 0, orderCount: 0 };
       const topItems = Array.isArray(analytics.topItems) ? analytics.topItems : [];
@@ -1984,7 +2427,6 @@ function renderJualan(container) {
             </button>
           </div>
 
-          <!-- Penapis Tempoh: Mingguan / Bulanan / Tahunan / Semua -->
           <div class="grid grid-cols-4 gap-1 bg-blue-50/80 p-1 rounded-2xl border border-blue-100">
             <button onclick="setJualanHistoryFilter('WEEKLY', null, null)" class="py-1.5 rounded-xl text-[10px] font-extrabold transition ${curPeriod === 'WEEKLY' ? 'bg-blue-600 text-white' : 'text-slate-600'}">
               Mingguan
@@ -2017,7 +2459,6 @@ function renderJualan(container) {
             </div>
           ` : ''}
 
-          <!-- 4 Kad Rumusan Kewangan -->
           <div class="grid grid-cols-2 gap-2 text-xs">
             <div class="p-3 rounded-2xl bg-blue-50 border border-blue-100">
               <p class="text-[10px] font-bold text-slate-500">Jumlah Jualan Kasar</p>
@@ -2032,7 +2473,6 @@ function renderJualan(container) {
           </div>
         </div>
 
-        <!-- ITEM PALING BANYAK DIJUAL (TOP SELLING ITEMS) -->
         <div class="ios-card p-4 space-y-2.5 border border-blue-100 bg-white">
           <div class="flex items-center justify-between">
             <div>
@@ -2067,7 +2507,6 @@ function renderJualan(container) {
           `}
         </div>
 
-        <!-- SENARAI PENUH TRANSAKSI SEJARAH JUALAN -->
         <div class="ios-card p-4 space-y-2.5 border border-blue-100 bg-white">
           <div class="flex items-center justify-between">
             <h3 class="text-base font-extrabold text-blue-950">Rekod Transaksi (${histRecords.length})</h3>
@@ -2097,12 +2536,17 @@ function renderJualan(container) {
         </div>
       `;
     } else if (adminTab === 'IKLAN') {
-      // Sub-Paparan C: URUS RUANG IKLAN (UPLOAD GAMBAR / LINK WEB / DRIVE)
       adminBodyHtml = `
         <div class="ios-card p-4 space-y-3 border border-blue-200 bg-white">
           <div>
             <h3 class="text-base font-extrabold text-blue-950">Urus Ruang Iklan Pembeli</h3>
             <p class="text-[10px] text-slate-400">Muat naik gambar atau pautan video/gambar dari Web atau Google Drive. Jika tiada iklan aktif, ruang iklan disembunyikan pada paparan pembeli.</p>
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[10px] text-blue-900 space-y-0.5">
+            <p class="font-extrabold">Panduan Saiz Media Iklan Optimum:</p>
+            <p>• <strong>Gambar Upload Galeri:</strong> Dimensi disyorkan <strong>800 × 400 px</strong> (Nisbah <strong>2:1</strong> atau <strong>16:9</strong> melintang, auto-mampat &lt; 45 KB).</p>
+            <p>• <strong>Link Web / Google Drive (Gambar atau Video):</strong> Tiada had saiz fail; pastikan tetapan kongsi Google Drive ialah <em>Anyone with the link</em>.</p>
           </div>
 
           <div class="space-y-2.5 bg-blue-50/50 p-3 rounded-2xl border border-blue-100">
@@ -2119,13 +2563,13 @@ function renderJualan(container) {
             <div>
               <label class="text-[11px] font-bold text-slate-700 block mb-1">Jenis Media Iklan</label>
               <select id="admin-ad-type" class="w-full bg-white px-3 py-2 rounded-xl border border-blue-200 text-xs font-bold text-blue-950">
-                <option value="IMAGE">Gambar (Upload dari Telefon / Link Web / Google Drive)</option>
+                <option value="IMAGE">Gambar (Upload 800×400 px / Link Web / Google Drive)</option>
                 <option value="VIDEO">Video (Pautan Google Drive / Web Video)</option>
               </select>
             </div>
 
             <div>
-              <label class="text-[11px] font-bold text-slate-700 block mb-1">Pilihan 1: Muat Naik Gambar dari Galeri Telefon</label>
+              <label class="text-[11px] font-bold text-slate-700 block mb-1">Pilihan 1: Muat Naik Gambar (800×400 px • Nisbah 2:1)</label>
               <input type="file" accept="image/*" onchange="handleAdminAdImageSelect(this)" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-600 file:text-white" />
               <div id="admin-ad-preview-box" class="mt-1.5"></div>
             </div>
@@ -2177,188 +2621,6 @@ function renderJualan(container) {
           </div>
         </div>
       `;
-    } else {
-      // Sub-Paparan A: OPERASI SEMASA (PRODUK sJUAL + SEMAKAN AWAL PESANAN sORDER)
-      adminBodyHtml = `
-        <div class="ios-card p-3.5 border border-blue-200 bg-white">
-          <div class="grid grid-cols-3 gap-2 text-center">
-            <div class="p-2.5 rounded-2xl bg-blue-50 border border-blue-100">
-              <p class="text-xs font-extrabold text-blue-950">${items.length}</p>
-              <p class="text-[9px] font-bold text-slate-500 mt-0.5">Jumlah SKU</p>
-            </div>
-            <div class="p-2.5 rounded-2xl ${lowStockCount > 0 ? 'bg-rose-50 border border-rose-200' : 'bg-blue-50 border border-blue-100'}">
-              <p class="text-xs font-extrabold ${lowStockCount > 0 ? 'text-rose-700' : 'text-blue-950'}">${lowStockCount}</p>
-              <p class="text-[9px] font-bold ${lowStockCount > 0 ? 'text-rose-600' : 'text-slate-500'} mt-0.5">Stok Rendah (&lt;5)</p>
-            </div>
-            <div class="p-2.5 rounded-2xl bg-blue-50 border border-blue-100">
-              <p class="text-xs font-extrabold text-blue-700">${formatRM(totalSalesRevenue)}</p>
-              <p class="text-[9px] font-bold text-slate-500 mt-0.5">Pesanan Semasa</p>
-            </div>
-          </div>
-        </div>
-
-        <div class="ios-card p-4 space-y-3 border border-blue-200 bg-white">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
-                <i data-lucide="database" class="w-4 h-4"></i>
-              </div>
-              <div>
-                <h3 class="text-base font-extrabold text-blue-950">Database Produk (sJUAL)</h3>
-                <p class="text-[10px] text-slate-400">Kos, supplier &amp; margin keuntungan dipaparkan kepada Admin sahaja</p>
-              </div>
-            </div>
-            <button onclick="openAdminAddJualItemModal('', null)" class="text-[11px] font-extrabold bg-blue-600 text-white px-3 py-1.5 rounded-xl shadow-2xs flex items-center gap-1 active:scale-95 transition shrink-0">
-              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah
-            </button>
-          </div>
-
-          ${items.length === 0 ? `
-            <div class="p-4 rounded-2xl bg-blue-50/50 border border-blue-100 text-center space-y-2">
-              <p class="text-xs font-bold text-slate-600">Database sJUAL masih kosong.</p>
-              <button onclick="openAdminAddJualItemModal('', null)" class="text-xs font-extrabold text-blue-600 hover:underline">
-                + Muat Naik Item / Produk Pertama Sekarang
-              </button>
-            </div>
-          ` : `
-            <div class="space-y-2">
-              ${items.map(dbItem => {
-                const isLow = Number(dbItem.qty || 0) < 5;
-                const kosNum = Number(dbItem.hargaKos || 0);
-                const pctNum = Number(dbItem.peratusKeuntungan || 0);
-                const profitUnit = Number((Number(dbItem.harga || 0) - kosNum).toFixed(2));
-                return `
-                  <div class="p-3 rounded-2xl bg-blue-50/40 border border-blue-100 space-y-2 text-xs">
-                    <div class="flex items-start gap-2.5">
-                      <div class="w-12 h-12 rounded-xl bg-white border border-blue-200 flex items-center justify-center overflow-hidden shrink-0">
-                        ${dbItem.gambar
-                          ? `<img src="${dbItem.gambar}" alt="${String(dbItem.item).replace(/"/g, '&quot;')}" class="w-full h-full object-cover" />`
-                          : `<i data-lucide="package" class="w-5 h-5 text-blue-400"></i>`}
-                      </div>
-                      <div class="min-w-0 flex-1 space-y-0.5">
-                        <div class="flex items-center gap-1.5 flex-wrap">
-                          <span class="text-[9px] font-extrabold bg-blue-900 text-white px-2 py-0.5 rounded-full">${dbItem.sku}</span>
-                          ${dbItem.barcode ? `<span class="text-[9px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">BC: ${dbItem.barcode}</span>` : ''}
-                          <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full ${isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">QTY: ${dbItem.qty}</span>
-                        </div>
-                        <p class="font-extrabold text-blue-950">${dbItem.item} — <span class="text-blue-700">${formatRM(dbItem.harga)}</span></p>
-                        <p class="text-[10px] text-slate-600">
-                          Kos: <strong>${formatRM(kosNum)}</strong> • Margin: <strong>${pctNum}%</strong> • Untung: <strong class="text-emerald-700">${formatRM(profitUnit)}/unit</strong>
-                        </p>
-                        ${(dbItem.supplier || dbItem.namaPerniagaan) ? `
-                          <p class="text-[9px] text-slate-500">
-                            ${dbItem.namaPerniagaan ? `Perniagaan: ${dbItem.namaPerniagaan}` : ''} ${dbItem.supplier ? `• Supplier: ${dbItem.supplier}` : ''}
-                          </p>
-                        ` : ''}
-                      </div>
-                    </div>
-                    ${dbItem.rowNumber ? `
-                      <div class="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-blue-100/80">
-                        <button onclick="openAdminEditJualItemModal(${dbItem.rowNumber})" class="py-1.5 px-2.5 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 active:scale-95 transition">
-                          <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit Produk
-                        </button>
-                        <button onclick="confirmDeleteJualItem(${dbItem.rowNumber}, '${String(dbItem.sku).replace(/'/g, "\\'")}', '${String(dbItem.item).replace(/'/g, "\\'")}')" class="py-1.5 px-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 active:scale-95 transition">
-                          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Padam
-                        </button>
-                      </div>
-                    ` : ''}
-                  </div>
-                `;
-              }).join('')}
-            </div>
-          `}
-        </div>
-
-        <div class="ios-card p-4 space-y-2.5 border border-blue-100">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <h3 class="text-base font-extrabold text-blue-950">Semakan Awal Pesanan (sORDER)</h3>
-              <p class="text-[10px] text-slate-400">Status SELESAI disimpan ke Sejarah &amp; auto-hide selepas 5 hari</p>
-            </div>
-            <span class="text-[10px] font-extrabold bg-blue-50 text-blue-700 px-2.5 py-0.5 rounded-full shrink-0">
-              ${orders.length} Rekod
-            </span>
-          </div>
-
-          <div class="grid grid-cols-4 gap-1 bg-blue-50/80 p-1 rounded-2xl border border-blue-100">
-            <button onclick="setJualanOrderFilter('SEMUA')" class="py-1.5 rounded-xl text-[9px] font-extrabold transition ${orderFilter === 'SEMUA' ? 'bg-blue-600 text-white' : 'text-slate-600'}">
-              Semua (${orders.length})
-            </button>
-            <button onclick="setJualanOrderFilter('SEMAKAN')" class="py-1.5 rounded-xl text-[9px] font-extrabold transition ${orderFilter === 'SEMAKAN' ? 'bg-purple-600 text-white' : 'text-slate-600'}">
-              Semakan (${reviewCount})
-            </button>
-            <button onclick="setJualanOrderFilter('DIPROSES')" class="py-1.5 rounded-xl text-[9px] font-extrabold transition ${orderFilter === 'DIPROSES' ? 'bg-blue-600 text-white' : 'text-slate-600'}">
-              Diproses (${processingCount})
-            </button>
-            <button onclick="setJualanOrderFilter('SELESAI')" class="py-1.5 rounded-xl text-[9px] font-extrabold transition ${orderFilter === 'SELESAI' ? 'bg-emerald-600 text-white' : 'text-slate-600'}">
-              Selesai (${doneCount})
-            </button>
-          </div>
-
-          ${filteredOrders.length === 0 ? `
-            <p class="text-xs text-slate-400 text-center py-3">Tiada rekod pesanan untuk tapisan ini.</p>
-          ` : filteredOrders.map(o => {
-            const stUpper = String(o.status || 'MENUNGGU BAYARAN').toUpperCase();
-            const badge = getOrderStatusBadgeInfo(stUpper);
-            return `
-              <div class="p-3 rounded-2xl ${badge.cardCls} text-xs space-y-1.5">
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-[10px] font-extrabold bg-blue-900 text-white px-2 py-0.5 rounded-full">${o.orderNo}</span>
-                    <span class="text-[10px] font-bold text-blue-800">${o.sku}</span>
-                  </div>
-                  <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full ${badge.cls}">
-                    ${badge.label}
-                  </span>
-                </div>
-
-                <p class="font-extrabold text-blue-950">${o.nama} <span class="text-[11px] font-semibold text-slate-500">(${o.dorm} • ${o.kelas})</span></p>
-                <p class="text-[11px] text-slate-700"><strong>${o.item}</strong> — QTY: <strong>${o.qty}</strong> • Jumlah: <strong>${formatRM(o.harga * o.qty)}</strong></p>
-
-                ${o.resitBayaran ? `
-                  <button onclick="viewReceiptImageModal('${o.resitBayaran}', '${o.orderNo}')" class="w-full py-1.5 bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-200 text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1">
-                    <i data-lucide="image" class="w-3.5 h-3.5"></i> Lihat Resit Bayaran TnG
-                  </button>
-                ` : ''}
-
-                <div class="text-[10px] text-slate-500 bg-white p-2 rounded-xl border border-slate-100 space-y-0.5">
-                  <p><strong>Tarikh Tempah:</strong> ${o.tarikhTempah || '-'}</p>
-                  ${stUpper === 'SELESAI' ? `
-                    <p class="text-emerald-700"><strong>Tarikh Selesai:</strong> ${o.tarikhSelesai || '-'} ${o.daysRemaining !== null ? `(Auto-hide dalam ${o.daysRemaining} hari)` : ''}</p>
-                  ` : ''}
-                  ${o.jejakPergerakan ? `<p class="text-[9px] text-slate-400">Jejak: ${o.jejakPergerakan}</p>` : ''}
-                </div>
-
-                ${o.rowNumber ? (
-                  stUpper === 'SEMAKAN BAYARAN' || stUpper === 'MENUNGGU BAYARAN' ? `
-                    <div class="grid grid-cols-2 gap-1.5">
-                      <button onclick="updateAdminOrderStatus(${o.rowNumber}, 'ORDER DIPROSES')" class="py-1.5 px-2 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-extrabold rounded-xl active:scale-95 transition">
-                        Sahkan Bayaran → Diproses
-                      </button>
-                      <button onclick="updateAdminOrderStatus(${o.rowNumber}, 'SELESAI')" class="py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold rounded-xl active:scale-95 transition">
-                        Terus Selesai
-                      </button>
-                    </div>
-                  ` : stUpper === 'ORDER DIPROSES' ? `
-                    <div class="grid grid-cols-2 gap-1.5">
-                      <button onclick="updateAdminOrderStatus(${o.rowNumber}, 'SELESAI')" class="py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold rounded-xl active:scale-95 transition">
-                        Tanda Selesai
-                      </button>
-                      <button onclick="updateAdminOrderStatus(${o.rowNumber}, 'SEMAKAN BAYARAN')" class="py-1.5 px-2 bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10px] font-bold rounded-xl active:scale-95 transition">
-                        Undur ke Semakan
-                      </button>
-                    </div>
-                  ` : `
-                    <button onclick="updateAdminOrderStatus(${o.rowNumber}, 'ORDER DIPROSES')" class="w-full py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold rounded-xl active:scale-95 transition">
-                      Edit Status: Kembalikan ke Order Diproses
-                    </button>
-                  `
-                ) : ''}
-              </div>
-            `;
-          }).join('')}
-        </div>
-      `;
     }
 
     container.innerHTML = `
@@ -2368,9 +2630,9 @@ function renderJualan(container) {
             <span class="text-[9px] font-extrabold uppercase tracking-wider bg-amber-400 text-blue-950 px-2.5 py-0.5 rounded-full">
               MOD ADMIN JUALAN AKTIF
             </span>
-            <h2 class="text-base font-extrabold mt-1.5">${state.jualanHeader.businessName || pageTitle}</h2>
+            <h2 class="text-base font-extrabold mt-1.5 truncate">${state.jualanHeader.businessName || pageTitle}</h2>
             <p class="text-[11px] text-blue-100 mt-0.5 leading-snug">
-              Pengurusan stok kos/margin, analisis sejarah jualan &amp; ruang iklan pembeli.
+              Paparan terpisah Pesanan, Stok, Sejarah &amp; Iklan.
             </p>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
@@ -2391,29 +2653,38 @@ function renderJualan(container) {
             <i data-lucide="upload" class="w-3.5 h-3.5 shrink-0"></i> Upload Produk
           </button>
           <button onclick="openAdminTngQrModal()" class="py-2 px-2 bg-amber-400 text-blue-950 hover:bg-amber-300 font-extrabold text-[11px] rounded-xl flex items-center justify-center gap-1 active:scale-98 transition">
-            <i data-lucide="qr-code" class="w-3.5 h-3.5 shrink-0"></i> ${hasTngQr ? 'Kemaskini QR TnG' : 'Upload QR TnG'}
+            <i data-lucide="qr-code" class="w-3.5 h-3.5 shrink-0"></i> ${hasTngQr ? 'QR TnG' : 'Upload QR TnG'}
           </button>
-          <button onclick="openAdminEditJualanHeaderModal()" class="py-2 px-2 bg-white/15 border border-white/25 text-white hover:bg-white/25 font-extrabold text-[11px] rounded-xl flex items-center justify-center gap-1 active:scale-98 transition">
-            <i data-lucide="briefcase" class="w-3.5 h-3.5 shrink-0"></i> Info Perniagaan
-          </button>
+          <div class="grid grid-cols-2 gap-1">
+            <button onclick="openAdminEditJualanHeaderModal()" class="py-2 px-1.5 bg-white/15 border border-white/25 text-white hover:bg-white/25 font-extrabold text-[10px] rounded-xl flex items-center justify-center gap-1 active:scale-98 transition" title="Info Perniagaan">
+              <i data-lucide="briefcase" class="w-3.5 h-3.5 shrink-0"></i> Info
+            </button>
+            <button onclick="openAdminChangeJualanPasswordModal()" class="py-2 px-1.5 bg-white/15 border border-white/25 text-white hover:bg-white/25 font-extrabold text-[10px] rounded-xl flex items-center justify-center gap-1 active:scale-98 transition" title="Tukar Password Admin">
+              <i data-lucide="key-round" class="w-3.5 h-3.5 shrink-0"></i> Pass
+            </button>
+          </div>
         </div>
 
-        <!-- 3 TAB UTAMA ADMIN JUALAN: OPERASI | SEJARAH | IKLAN -->
-        <div class="relative z-10 mt-2.5 grid grid-cols-3 gap-1.5 bg-white/10 p-1 rounded-2xl border border-white/15">
-          <button onclick="setJualanAdminTab('OPERASI')" class="py-1.5 rounded-xl text-[11px] font-extrabold transition ${
-            adminTab === 'OPERASI' ? 'bg-white text-blue-950 shadow-2xs' : 'text-blue-100 hover:text-white'
+        <div class="relative z-10 mt-2.5 grid grid-cols-4 gap-1 bg-white/10 p-1 rounded-2xl border border-white/15">
+          <button onclick="setJualanAdminTab('PESANAN')" class="py-1.5 rounded-xl text-[10px] font-extrabold transition ${
+            adminTab === 'PESANAN' ? 'bg-white text-blue-950 shadow-2xs' : 'text-blue-100 hover:text-white'
           }">
-            Stok &amp; Order
+            Pesanan (${orders.length})
           </button>
-          <button onclick="setJualanAdminTab('SEJARAH')" class="py-1.5 rounded-xl text-[11px] font-extrabold transition flex items-center justify-center gap-1 ${
+          <button onclick="setJualanAdminTab('STOK')" class="py-1.5 rounded-xl text-[10px] font-extrabold transition ${
+            adminTab === 'STOK' ? 'bg-white text-blue-950 shadow-2xs' : 'text-blue-100 hover:text-white'
+          }">
+            Stok (${items.length})
+          </button>
+          <button onclick="setJualanAdminTab('SEJARAH')" class="py-1.5 rounded-xl text-[10px] font-extrabold transition ${
             adminTab === 'SEJARAH' ? 'bg-white text-blue-950 shadow-2xs' : 'text-blue-100 hover:text-white'
           }">
-            <i data-lucide="history" class="w-3.5 h-3.5"></i> Sejarah
+            Sejarah
           </button>
-          <button onclick="setJualanAdminTab('IKLAN')" class="py-1.5 rounded-xl text-[11px] font-extrabold transition flex items-center justify-center gap-1 ${
+          <button onclick="setJualanAdminTab('IKLAN')" class="py-1.5 rounded-xl text-[10px] font-extrabold transition ${
             adminTab === 'IKLAN' ? 'bg-white text-blue-950 shadow-2xs' : 'text-blue-100 hover:text-white'
           }">
-            <i data-lucide="megaphone" class="w-3.5 h-3.5"></i> Iklan (${ads.length})
+            Iklan (${ads.length})
           </button>
         </div>
       </div>
@@ -2423,9 +2694,6 @@ function renderJualan(container) {
     return;
   }
 
-  // ==========================================================
-  // 2) MOD PEMBELI (RUANG IKLAN AUTO-HIDE JIKA TIADA IKLAN AKTIF)
-  // ==========================================================
   const activeAds = ads.filter(a => String(a.status || 'AKTIF').toUpperCase() === 'AKTIF');
   const adsBannerHtml = activeAds.length > 0 ? `
     <div class="space-y-2.5">
